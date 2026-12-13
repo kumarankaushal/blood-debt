@@ -1,0 +1,10 @@
+[
+  { "id": "bat",     "name": "Bat thug",        "cost": 50,  "hp": 120, "damage": 15,  "attackEvery": 0.8,  "range": 30,  "speed": 70, "cooldown": 2, "type": "melee",  "unlock": "start" },
+  { "id": "machete", "name": "Machete runner",  "cost": 80,  "hp": 140, "damage": 30,  "attackEvery": 0.9,  "range": 30,  "speed": 95, "cooldown": 3, "type": "melee",  "unlock": "kutty" },
+  { "id": "pistol",  "name": "Pistol shooter",  "cost": 120, "hp": 110, "damage": 20,  "attackEvery": 1.0,  "range": 140, "speed": 55, "cooldown": 3, "type": "ranged", "unlock": "razor" },
+  { "id": "brute",   "name": "Brute",           "cost": 150, "hp": 450, "damage": 18,  "attackEvery": 1.2,  "range": 30,  "speed": 35, "cooldown": 4, "type": "melee",  "unlock": "razor" },
+  { "id": "molotov", "name": "Molotov thrower", "cost": 180, "hp": 100, "damage": 12,  "attackEvery": 1.0,  "range": 130, "speed": 55, "cooldown": 4, "type": "fire",   "unlock": "chain" },
+  { "id": "gunner",  "name": "Machine gunner",  "cost": 250, "hp": 220, "damage": 8,   "attackEvery": 0.2,  "range": 200, "speed": 35, "cooldown": 5, "type": "ranged", "unlock": "chain" },
+  { "id": "rocket",  "name": "Rocket launcher", "cost": 400, "hp": 160, "damage": 120, "attackEvery": 2.5,  "range": 220, "speed": 35, "cooldown": 6, "type": "splash", "unlock": "major" },
+  { "id": "car",     "name": "Getaway car",     "cost": 300, "hp": 300, "damage": 200, "attackEvery": 0,    "range": 20,  "speed": 160,"cooldown": 6, "type": "charge", "unlock": "major" }
+]

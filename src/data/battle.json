@@ -1,0 +1,8 @@
+{
+  "lanes": 3,
+  "startCoins": 150,
+  "coinsPerSecond": 10,
+  "coinCap": 1000,
+  "baseHp": 2000,
+  "timeLimitSeconds": 240
+}

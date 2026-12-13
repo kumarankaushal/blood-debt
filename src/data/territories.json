@@ -1,0 +1,15 @@
+{
+  "districts": [
+    { "id": "slums",     "name": "Slums",     "coinsPerMinute": 5,  "boss": "kutty" },
+    { "id": "market",    "name": "Market",    "coinsPerMinute": 10, "boss": "razor" },
+    { "id": "docks",     "name": "Docks",     "coinsPerMinute": 15, "boss": "chain" },
+    { "id": "arms_yard", "name": "Arms yard", "coinsPerMinute": 20, "boss": "major" },
+    { "id": "tower",     "name": "The tower", "coinsPerMinute": 0,  "boss": "varadhan" }
+  ],
+  "territories": [
+    { "id": "slums_1", "name": "Railway quarters", "district": "slums", "neighbours": ["slums_2"], "isBoss": false },
+    { "id": "slums_2", "name": "Fish lane",        "district": "slums", "neighbours": ["slums_1", "slums_3"], "isBoss": false },
+    { "id": "slums_3", "name": "Old mill",         "district": "slums", "neighbours": ["slums_2", "slums_boss"], "isBoss": false },
+    { "id": "slums_boss", "name": "Kutty's yard",  "district": "slums", "neighbours": ["slums_3", "market_1"], "isBoss": true }
+  ]
+}

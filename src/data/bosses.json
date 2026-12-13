@@ -1,0 +1,7 @@
+[
+  { "id": "kutty",    "name": "Kutty",          "chapter": 1, "district": "slums",     "hp": 1500, "ability": "rage",         "abilityText": "Double attack speed under 50% HP" },
+  { "id": "razor",    "name": "Razor",          "chapter": 2, "district": "market",    "hp": 1800, "ability": "knife_volley", "abilityText": "Throws knives across all 3 lanes" },
+  { "id": "chain",    "name": "Chain Selvam",   "chapter": 3, "district": "docks",     "hp": 2200, "ability": "chain_pull",   "abilityText": "Drags your front unit to him" },
+  { "id": "major",    "name": "Major",          "chapter": 4, "district": "arms_yard", "hp": 2600, "ability": "mortar",       "abilityText": "Mortar strike on your strongest lane" },
+  { "id": "varadhan", "name": "Don Varadhan",   "chapter": 5, "district": "tower",     "hp": 4000, "ability": "three_stage",  "abilityText": "Bodyguards, sniper nest, last stand" }
+]
