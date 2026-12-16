@@ -47,6 +47,15 @@ export interface Territory {
   isBoss: boolean;
 }
 
+// How the enemy side earns coins and how often it tries to deploy a unit.
+export interface EnemyConfig {
+  startCoins: number;
+  coinsPerSecond: number;
+  coinCap: number;
+  spawnMin: number; // seconds between deploys, lower bound
+  spawnMax: number; // seconds between deploys, upper bound
+}
+
 export interface BattleConfig {
   lanes: number;
   startCoins: number;
@@ -54,6 +63,8 @@ export interface BattleConfig {
   coinCap: number;
   baseHp: number;
   timeLimitSeconds: number;
+  deck: string[]; // unit ids on the cards in a quick battle (Phase 4 replaces this with the player's crew)
+  enemy: EnemyConfig;
 }
 
 export const UNITS = unitsJson as UnitDef[];

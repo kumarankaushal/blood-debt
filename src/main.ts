@@ -8,7 +8,7 @@ import { StoryScene } from './scenes/StoryScene';
 
 // Entry point: creates the Phaser game and registers every scene.
 // The first scene in the list (Boot) starts automatically.
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,           // WebGL when available, Canvas otherwise
   parent: 'game',
   backgroundColor: COLORS.background,
@@ -20,3 +20,9 @@ new Phaser.Game({
   },
   scene: [BootScene, MenuScene, BattleScene, MapScene, StoryScene],
 });
+
+// Open the game with ?debug in the address to reach the game object from the
+// browser console (used by the automated tests; players never see this).
+if (new URLSearchParams(location.search).has('debug')) {
+  (window as unknown as { __game: Phaser.Game }).__game = game;
+}

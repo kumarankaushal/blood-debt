@@ -3,6 +3,18 @@
   "startCoins": 150,
   "coinsPerSecond": 10,
   "coinCap": 1000,
-  "baseHp": 2000,
-  "timeLimitSeconds": 240
+  "baseHp": 5000,
+  "timeLimitSeconds": 240,
+  "deck": [
+    "bat",
+    "pistol",
+    "gunner"
+  ],
+  "enemy": {
+    "startCoins": 120,
+    "coinsPerSecond": 10,
+    "coinCap": 1000,
+    "spawnMin": 2.5,
+    "spawnMax": 4.0
+  }
 }

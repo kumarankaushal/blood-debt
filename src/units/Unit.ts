@@ -1,0 +1,144 @@
+import Phaser from 'phaser';
+import { COLORS, FONT } from '../config';
+import { UnitDef } from '../data';
+
+export type Side = 'player' | 'enemy';
+
+// Placeholder look for each unit: a coloured box with a letter and a weapon stub.
+// Phase 6 replaces this whole file's drawing code with real sprites; the
+// fighting logic lives in BattleScene and doesn't care how a unit looks.
+interface Look {
+  w: number;
+  h: number;
+  label: string;
+}
+
+const LOOKS: Record<string, Look> = {
+  bat: { w: 22, h: 30, label: 'B' },
+  machete: { w: 22, h: 30, label: 'M' },
+  pistol: { w: 22, h: 32, label: 'P' },
+  brute: { w: 36, h: 40, label: 'R' },
+  molotov: { w: 22, h: 32, label: 'F' },
+  gunner: { w: 30, h: 36, label: 'G' },
+  rocket: { w: 28, h: 36, label: 'K' },
+  car: { w: 56, h: 28, label: 'C' },
+};
+
+const HP_GREEN = 0x5dcaa5;
+const HP_AMBER = 0xef9f27;
+const HP_RED = 0xe24b4a;
+
+export class Unit {
+  readonly def: UnitDef;
+  readonly side: Side;
+  readonly lane: number;
+  x: number; // position along the lane; y is only for looks
+  hp: number;
+  readonly maxHp: number;
+  cooldown = 0; // seconds until this unit can attack again
+  dead = false;
+
+  private readonly view: Phaser.GameObjects.Container;
+  private readonly body: Phaser.GameObjects.Rectangle;
+  private readonly hpFill: Phaser.GameObjects.Rectangle;
+  private readonly barW: number;
+  private readonly barH = 5;
+  private readonly look: Look;
+
+  constructor(scene: Phaser.Scene, def: UnitDef, side: Side, lane: number, x: number, y: number) {
+    this.def = def;
+    this.side = side;
+    this.lane = lane;
+    this.x = x;
+    this.hp = def.hp;
+    this.maxHp = def.hp;
+    this.look = LOOKS[def.id] ?? { w: 22, h: 30, label: def.name.charAt(0) };
+
+    const { w, h, label } = this.look;
+    const dir = this.dir;
+    const longWeapon = def.range > 60;
+
+    this.body = scene.add
+      .rectangle(0, 0, w, h, side === 'player' ? COLORS.player : COLORS.enemy)
+      .setStrokeStyle(2, 0xf1efe8);
+    const letter = scene.add
+      .text(0, 0, label, { fontFamily: FONT, fontSize: '16px', color: '#ffffff' })
+      .setOrigin(0.5);
+    // a long grey stub for guns, a short thick one for melee weapons
+    const weapon = scene.add.rectangle(
+      dir * (w / 2 + (longWeapon ? 7 : 4)),
+      2,
+      longWeapon ? 16 : 6,
+      longWeapon ? 5 : 18,
+      0xd3d1c7,
+    );
+
+    this.barW = w + 6;
+    const barY = -h / 2 - 9;
+    const hpBack = scene.add.rectangle(0, barY, this.barW, this.barH, 0x000000, 0.6);
+    this.hpFill = scene.add.rectangle(-this.barW / 2, barY, this.barW, this.barH, HP_GREEN).setOrigin(0, 0.5);
+
+    this.view = scene.add.container(x, y, [weapon, this.body, letter, hpBack, this.hpFill]);
+    // units lower on the screen draw on top of units higher up
+    this.view.setDepth(y);
+
+    // small pop-in so a deploy is easy to notice
+    this.view.setScale(0.3);
+    scene.tweens.add({ targets: this.view, scale: 1, duration: 140, ease: 'Back.Out' });
+  }
+
+  /** +1 for the player (walks right), -1 for the enemy (walks left). */
+  get dir(): number {
+    return this.side === 'player' ? 1 : -1;
+  }
+
+  get viewX(): number {
+    return this.x;
+  }
+
+  get viewY(): number {
+    return this.view.y;
+  }
+
+  /** Move the unit up or down within its lane (looks only; fighting uses x). */
+  setY(y: number) {
+    this.view.y = y;
+    this.view.setDepth(y);
+  }
+
+  /** Move the picture to match the logical position. */
+  syncView() {
+    this.view.x = this.x;
+  }
+
+  /** Returns true if this hit killed the unit. */
+  takeDamage(scene: Phaser.Scene, amount: number): boolean {
+    this.hp -= amount;
+    const frac = Math.max(0, this.hp / this.maxHp);
+    this.hpFill.setSize(this.barW * frac, this.barH);
+    this.hpFill.setFillStyle(frac > 0.5 ? HP_GREEN : frac > 0.25 ? HP_AMBER : HP_RED);
+    scene.tweens.add({ targets: this.body, alpha: { from: 0.3, to: 1 }, duration: 140 });
+    if (this.hp <= 0 && !this.dead) {
+      this.die(scene);
+      return true;
+    }
+    return false;
+  }
+
+  private die(scene: Phaser.Scene) {
+    this.dead = true;
+    scene.tweens.add({
+      targets: this.view,
+      alpha: 0,
+      y: this.view.y - 8,
+      duration: 260,
+      onComplete: () => this.view.destroy(),
+    });
+  }
+
+  /** Remove instantly (used when a battle is restarted or left). */
+  destroy() {
+    this.dead = true;
+    this.view.destroy();
+  }
+}

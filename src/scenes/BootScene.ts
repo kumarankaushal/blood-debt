@@ -17,7 +17,7 @@ export class BootScene extends Phaser.Scene {
       .text(width / 2, height / 2 - 40, 'Loading', { fontFamily: FONT, fontSize: '20px', color: COLORS.textMuted })
       .setOrigin(0.5);
 
-    this.load.on('progress', (p: number) => (bar.width = 400 * p));
+    this.load.on('progress', (p: number) => bar.setSize(400 * p, 16));
 
     // Phase 6: this.load.image(...), this.load.spritesheet(...), this.load.audio(...)
   }
