@@ -294,6 +294,13 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private blockedByFriend(unit: Unit): boolean {
+    // Near the enemy, never wait in line: walk in and fight. The spacing pass
+    // still spreads units across the lane so they don't stack.
+    for (const e of this.units) {
+      if (e.dead || e.side === unit.side || e.lane !== unit.lane) continue;
+      const d = (e.x - unit.x) * unit.dir;
+      if (d > -BEHIND_MARGIN && d < 230) return false;
+    }
     for (const other of this.units) {
       if (other === unit || other.dead || other.side !== unit.side || other.lane !== unit.lane) continue;
       const ahead = (other.x - unit.x) * unit.dir;
@@ -351,6 +358,7 @@ export class BattleScene extends Phaser.Scene {
 
   private attackUnit(attacker: Unit, target: Unit) {
     if (attacker.def.range > 60) this.tracer(attacker.x, attacker.viewY, target.x, target.viewY);
+    this.hitEffect(target.x, target.viewY, attacker.def.damage, attacker.def.range <= 60, attacker.dir);
     const killed = target.takeDamage(this, attacker.def.damage);
     if (killed) {
       if (target.side === 'enemy') this.stats.kills++;
@@ -360,10 +368,34 @@ export class BattleScene extends Phaser.Scene {
 
   private attackBase(attacker: Unit, base: Base) {
     if (attacker.def.range > 60) this.tracer(attacker.x, attacker.viewY, base.front, attacker.viewY);
+    this.hitEffect(base.front - attacker.dir * 6, attacker.viewY, attacker.def.damage, attacker.def.range <= 60, attacker.dir);
     base.hp = Math.max(0, base.hp - attacker.def.damage);
     base.barFill.setSize(base.barW * (base.hp / base.maxHp), 12);
     base.hpText.setText(String(Math.ceil(base.hp)));
     this.tweens.add({ targets: base.body, alpha: { from: 0.6, to: 1 }, duration: 120 });
+  }
+
+  /** Floating damage number, plus a quick white slash for melee hits. */
+  private hitEffect(x: number, y: number, damage: number, melee: boolean, dir: number) {
+    if (melee) {
+      const slash = this.add
+        .rectangle(x - dir * 8, y - 4, 26, 4, 0xffffff)
+        .setRotation(dir > 0 ? 0.7 : -0.7)
+        .setDepth(950);
+      this.tweens.add({ targets: slash, alpha: 0, scaleX: 1.4, duration: 130, onComplete: () => slash.destroy() });
+    }
+    const text = this.add
+      .text(x + (Math.random() * 14 - 7), y - 28, String(Math.round(damage)), {
+        fontFamily: FONT,
+        fontSize: '16px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5)
+      .setDepth(1000);
+    this.tweens.add({ targets: text, y: text.y - 26, alpha: 0, duration: 600, onComplete: () => text.destroy() });
   }
 
   /** A short gold line from shooter to target so ranged hits are visible. */

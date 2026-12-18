@@ -1,5 +1,5 @@
 [
-  { "id": "bat",     "name": "Bat thug",        "cost": 50,  "hp": 120, "damage": 15,  "attackEvery": 0.8,  "range": 30,  "speed": 70, "cooldown": 2, "type": "melee",  "unlock": "start" },
+  { "id": "bat",     "name": "Bat thug",        "cost": 50,  "hp": 120, "damage": 15,  "attackEvery": 0.8,  "range": 30,  "speed": 90, "cooldown": 2, "type": "melee",  "unlock": "start" },
   { "id": "machete", "name": "Machete runner",  "cost": 80,  "hp": 140, "damage": 30,  "attackEvery": 0.9,  "range": 30,  "speed": 95, "cooldown": 3, "type": "melee",  "unlock": "kutty" },
   { "id": "pistol",  "name": "Pistol shooter",  "cost": 120, "hp": 110, "damage": 20,  "attackEvery": 1.0,  "range": 140, "speed": 55, "cooldown": 3, "type": "ranged", "unlock": "razor" },
   { "id": "brute",   "name": "Brute",           "cost": 150, "hp": 450, "damage": 18,  "attackEvery": 1.2,  "range": 30,  "speed": 35, "cooldown": 4, "type": "melee",  "unlock": "razor" },
