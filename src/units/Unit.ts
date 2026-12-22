@@ -22,6 +22,7 @@ const LOOKS: Record<string, Look> = {
   gunner: { w: 30, h: 36, label: 'G' },
   rocket: { w: 28, h: 36, label: 'K' },
   car: { w: 56, h: 28, label: 'C' },
+  hero: { w: 32, h: 42, label: 'H' },
 };
 
 const HP_GREEN = 0x5dcaa5;
@@ -37,6 +38,11 @@ export class Unit {
   readonly maxHp: number;
   cooldown = 0; // seconds until this unit can attack again
   dead = false;
+  engaged: Unit | null = null; // the enemy this melee unit is currently fighting
+  rallyUntil = 0; // game time until which the hero's rally buff lasts
+  readonly rammed = new Set<Unit>(); // units a charging car has already hit
+  private rallied = false;
+  private readonly baseStroke: number;
 
   private readonly view: Phaser.GameObjects.Container;
   private readonly body: Phaser.GameObjects.Rectangle;
@@ -53,6 +59,7 @@ export class Unit {
     this.hp = def.hp;
     this.maxHp = def.hp;
     this.look = LOOKS[def.id] ?? { w: 22, h: 30, label: def.name.charAt(0) };
+    this.baseStroke = def.id === 'hero' ? 0xfac775 : 0xf1efe8;
 
     const { w, h, label } = this.look;
     const dir = this.dir;
@@ -60,7 +67,7 @@ export class Unit {
 
     this.body = scene.add
       .rectangle(0, 0, w, h, side === 'player' ? COLORS.player : COLORS.enemy)
-      .setStrokeStyle(2, 0xf1efe8);
+      .setStrokeStyle(def.id === 'hero' ? 3 : 2, this.baseStroke);
     const letter = scene.add
       .text(0, 0, label, { fontFamily: FONT, fontSize: '16px', color: '#ffffff' })
       .setOrigin(0.5);
@@ -98,6 +105,13 @@ export class Unit {
 
   get viewY(): number {
     return this.view.y;
+  }
+
+  /** Gold outline while the hero's rally buff is active. */
+  setRallied(on: boolean) {
+    if (on === this.rallied) return;
+    this.rallied = on;
+    this.body.setStrokeStyle(on ? 4 : this.baseStroke === 0xfac775 ? 3 : 2, on ? 0xfac775 : this.baseStroke);
   }
 
   /** Move the unit up or down within its lane (looks only; fighting uses x). */

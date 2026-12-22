@@ -7,8 +7,13 @@
   "timeLimitSeconds": 240,
   "deck": [
     "bat",
+    "machete",
     "pistol",
-    "gunner"
+    "brute",
+    "molotov",
+    "gunner",
+    "rocket",
+    "car"
   ],
   "enemy": {
     "startCoins": 100,
@@ -16,5 +21,16 @@
     "coinCap": 1000,
     "spawnMin": 3.0,
     "spawnMax": 5.0
-  }
+  },
+  "heat": {
+    "perDamage": 0.02,
+    "warning": 1.5,
+    "vanDamage": 100,
+    "vanSpeed": 420
+  },
+  "counter": {
+    "strong": 2.0,
+    "weak": 0.6
+  },
+  "meleeFrontage": 3
 }

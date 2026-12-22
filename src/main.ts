@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { BATTLE, UNITS, HERO } from './data';
 import { GAME_WIDTH, GAME_HEIGHT, COLORS } from './config';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
@@ -24,5 +25,7 @@ const game = new Phaser.Game({
 // Open the game with ?debug in the address to reach the game object from the
 // browser console (used by the automated tests; players never see this).
 if (new URLSearchParams(location.search).has('debug')) {
-  (window as unknown as { __game: Phaser.Game }).__game = game;
+  const w = window as unknown as { __game: Phaser.Game; __data: unknown };
+  w.__game = game;
+  w.__data = { BATTLE, UNITS, HERO };
 }

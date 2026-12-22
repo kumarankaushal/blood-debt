@@ -5,6 +5,7 @@ import unitsJson from './units.json';
 import bossesJson from './bosses.json';
 import territoriesJson from './territories.json';
 import battleJson from './battle.json';
+import heroJson from './hero.json';
 
 export type UnitType = 'melee' | 'ranged' | 'fire' | 'splash' | 'charge';
 
@@ -20,6 +21,30 @@ export interface UnitDef {
   cooldown: number;    // seconds before the card can be used again
   type: UnitType;
   unlock: string;      // 'start' or the boss id that unlocks it
+
+  short: string;       // short name for the counter hints on cards
+  strongVs: string[];  // unit ids this unit deals extra damage to (from the design doc)
+  weakVs: string[];    // unit ids this unit deals reduced damage to
+
+  // Optional extras, only on the units that use them:
+  minRange?: number;      // can't shoot targets closer than this (rocket)
+  splashRadius?: number;  // blast radius (rocket) or size of the fire patch (molotov)
+  splashFactor?: number;  // share of damage that splash victims take (rocket)
+  burnSeconds?: number;   // how long a fire patch burns (molotov); 'damage' is fire damage per second
+  rangedResist?: number;  // multiplier on damage taken from ranged attackers (brute shield)
+  ramCost?: number;       // HP the car loses for each unit it rams
+}
+
+export interface HeroDef extends UnitDef {
+  downCooldown: number; // seconds before the hero can be redeployed after he falls
+  rally: { cooldown: number; duration: number; attackSpeedMult: number };
+}
+
+export interface HeatConfig {
+  perDamage: number; // heat gained per point of damage dealt, by either side
+  warning: number;   // seconds of warning before the van drives
+  vanDamage: number; // damage to every unit the van hits
+  vanSpeed: number;  // pixels per second
 }
 
 export interface BossDef {
@@ -65,6 +90,9 @@ export interface BattleConfig {
   timeLimitSeconds: number;
   deck: string[]; // unit ids on the cards in a quick battle (Phase 4 replaces this with the player's crew)
   enemy: EnemyConfig;
+  heat: HeatConfig;
+  counter: { strong: number; weak: number }; // damage multipliers for strongVs / weakVs
+  meleeFrontage: number; // how many melee units can attack one target at once; the rest wait behind
 }
 
 export const UNITS = unitsJson as UnitDef[];
@@ -72,6 +100,7 @@ export const BOSSES = bossesJson as BossDef[];
 export const DISTRICTS = territoriesJson.districts as District[];
 export const TERRITORIES = territoriesJson.territories as Territory[];
 export const BATTLE = battleJson as BattleConfig;
+export const HERO = heroJson as HeroDef;
 
 export const unitById = (id: string): UnitDef => {
   const u = UNITS.find((x) => x.id === id);

@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
 import { COLORS, FONT } from '../config';
-import { BATTLE, UnitDef, unitById } from '../data';
+import { BATTLE, HERO, UnitDef, unitById } from '../data';
 import { EnemySpawner } from '../ai/EnemySpawner';
 import { Unit, Side } from '../units/Unit';
 import { createButton } from '../ui/Button';
 import { UnitCard } from '../ui/UnitCard';
+import { TuningPanel } from '../ui/TuningPanel';
 import { BattleResult, showResultPanel } from '../ui/ResultPanel';
 import { formatTime } from '../ui/format';
 
@@ -14,6 +15,11 @@ import { formatTime } from '../ui/format';
 const STEP = 1 / 30;
 // How far "behind" a unit an enemy can still be targeted (units overlap a bit).
 const BEHIND_MARGIN = 16;
+// Fire patches hurt everything inside them every half second.
+const FIRE_TICK = 0.5;
+
+// What kind of hit it was. Decides the effect drawn and any damage modifier.
+type DamageKind = 'melee' | 'ranged' | 'splash' | 'fire' | 'ram' | 'van';
 
 interface Base {
   side: Side;
@@ -26,21 +32,56 @@ interface Base {
   hpText: Phaser.GameObjects.Text;
 }
 
+interface FireZone {
+  side: Side; // who threw it; it only hurts the other side
+  lane: number;
+  x: number;
+  radius: number;
+  left: number;
+  tick: number;
+  dps: number;
+  def: UnitDef; // the thrower's stats, for counter bonuses
+  view: Phaser.GameObjects.Ellipse;
+}
+
+interface Van {
+  lane: number;
+  dir: number;
+  warnLeft: number;
+  driving: boolean;
+  x: number;
+  hit: Set<Unit>;
+  warn: Phaser.GameObjects.GameObject[];
+  view?: Phaser.GameObjects.Container;
+}
+
+type Action = { unit: Unit } | { base: Base } | { wait: true };
+
 export class BattleScene extends Phaser.Scene {
   /** 1 = normal. Only the automated tests change this. */
   simSpeed = 1;
 
   private deck: UnitDef[] = [];
   private cards: UnitCard[] = [];
+  private heroCard!: UnitCard;
   private cooldowns: number[] = [];
-  private selected = 0;
+  private selected = 0; // index into the deck; deck.length means "the hero"
 
   private units: Unit[] = [];
+  private fireZones: FireZone[] = [];
+  private van: Van | null = null;
   private playerBase!: Base;
   private enemyBase!: Base;
   private spawner!: EnemySpawner;
+  private tuning?: TuningPanel;
+
+  private attackerCount = new Map<Unit, number>(); // how many melee units are fighting each unit right now
+  private heroUnit: Unit | null = null;
+  private heroDownLeft = 0;
+  private rallyCd = 0;
 
   private coins = 0;
+  private heat = 0;
   private elapsed = 0;
   private acc = 0;
   private running = true;
@@ -49,6 +90,7 @@ export class BattleScene extends Phaser.Scene {
   private coinText!: Phaser.GameObjects.Text;
   private timerText!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
+  private heatFill!: Phaser.GameObjects.Rectangle;
   private hintTimer?: Phaser.Time.TimerEvent;
 
   // field layout, filled in create()
@@ -57,6 +99,7 @@ export class BattleScene extends Phaser.Scene {
   private laneGap = 12;
   private laneLeft = 0;
   private laneRight = 0;
+  private readonly heatBarW = 140;
 
   constructor() {
     super('Battle');
@@ -66,7 +109,13 @@ export class BattleScene extends Phaser.Scene {
     // scene.restart() runs create() again but keeps the object, so reset everything here
     this.units = [];
     this.cards = [];
+    this.fireZones = [];
+    this.van = null;
+    this.heroUnit = null;
+    this.heroDownLeft = 0;
+    this.rallyCd = 0;
     this.coins = BATTLE.startCoins;
+    this.heat = 0;
     this.elapsed = 0;
     this.acc = 0;
     this.running = true;
@@ -93,14 +142,24 @@ export class BattleScene extends Phaser.Scene {
       this.spawnUnit(def, 'enemy', lane),
     );
 
-    // keys 1-3 pick a card
+    // keys 1-8 pick a unit card, 9 the hero, F2 the tuning panel
     const kb = this.input.keyboard;
     if (kb) {
-      ['ONE', 'TWO', 'THREE'].forEach((name, i) => {
+      ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT'].forEach((name, i) => {
         kb.on(`keydown-${name}`, () => this.selectCard(i));
       });
-      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => kb.removeAllListeners());
+      kb.on('keydown-NINE', () => this.onHeroCard());
+      kb.on('keydown-F2', () => this.tuning?.toggle());
     }
+    const wasVisible = this.tuning?.visible ?? false;
+    this.tuning?.destroy();
+    this.tuning = new TuningPanel();
+    if (wasVisible) this.tuning.toggle();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      kb?.removeAllListeners();
+      this.tuning?.destroy();
+      this.tuning = undefined;
+    });
 
     this.selectCard(0);
     this.refreshHud();
@@ -116,9 +175,18 @@ export class BattleScene extends Phaser.Scene {
       fontSize: '16px',
       color: COLORS.textMuted,
     });
+
+    // heat meter: fills as both sides fight; at 100% a police van drives down a lane
+    this.add.text(380, 31, 'HEAT', { fontFamily: FONT, fontSize: '16px', color: COLORS.textMuted });
+    this.add.rectangle(440 + this.heatBarW / 2, 40, this.heatBarW, 14, 0x000000, 0.6);
+    this.heatFill = this.add.rectangle(440, 40, 0, 14, 0x3b8bd4).setOrigin(0, 0.5);
+
     this.timerText = this.add
-      .text(width / 2, 40, '', { fontFamily: FONT, fontSize: '30px', color: COLORS.text })
+      .text(width / 2 + 40, 40, '', { fontFamily: FONT, fontSize: '30px', color: COLORS.text })
       .setOrigin(0.5);
+
+    createButton(this, 1100, 40, 'Tune', () => this.tuning?.toggle(), 80, 40);
+    createButton(this, 1195, 40, 'Menu', () => this.scene.start('Menu'), 110, 40);
   }
 
   private laneY(lane: number): number {
@@ -131,7 +199,7 @@ export class BattleScene extends Phaser.Scene {
     for (let i = 0; i < BATTLE.lanes; i++) {
       const y = this.laneY(i);
       const lane = this.add.rectangle(cx, y, w, this.laneHeight, COLORS.lane).setInteractive({ useHandCursor: true });
-      lane.on('pointerdown', () => this.deploy(this.deck[this.selected].id, i));
+      lane.on('pointerdown', () => this.onLaneClick(i));
       lane.on('pointerover', () => lane.setFillStyle(COLORS.laneHover));
       lane.on('pointerout', () => lane.setFillStyle(COLORS.lane));
       for (let x = this.laneLeft + 10; x < this.laneRight - 20; x += 40) {
@@ -167,46 +235,69 @@ export class BattleScene extends Phaser.Scene {
     const barY = height - 70;
     this.add.rectangle(width / 2, barY, width - 24, 120, COLORS.panel);
 
-    const gap = 16;
-    const startX = 24 + 12 + UnitCard.W / 2;
+    const step = UnitCard.W + 6;
+    const startX = 24 + UnitCard.W / 2 + 6;
     this.deck.forEach((def, i) => {
-      const card = new UnitCard(this, startX + i * (UnitCard.W + gap), barY, def, i + 1, () => this.selectCard(i));
+      const card = new UnitCard(this, startX + i * step, barY, def, String(i + 1), () => this.selectCard(i));
       this.cards.push(card);
     });
+    // the hero is the last card
+    this.heroCard = new UnitCard(
+      this,
+      startX + this.deck.length * step,
+      barY,
+      HERO,
+      '9',
+      () => this.onHeroCard(),
+      0xfac775,
+    );
 
     this.hintText = this.add
-      .text(820, barY, '', { fontFamily: FONT, fontSize: '19px', color: COLORS.textMuted, align: 'center' })
+      .text(880, 40, '', { fontFamily: FONT, fontSize: '14px', color: COLORS.textMuted, align: 'center' })
       .setOrigin(0.5);
     this.setDefaultHint();
-
-    createButton(this, width - 140, barY, 'Back to menu', () => this.scene.start('Menu'), 220, 48);
   }
 
   // ------------------------------------------------------------ interaction
 
   private setDefaultHint() {
     this.hintText.setColor(COLORS.textMuted);
-    this.hintText.setText('Pick a card (keys 1 to 3),\nthen click a lane to deploy');
+    this.hintText.setText('Keys 1-8 units, 9 hero\nPick a card, then click a lane');
   }
 
   private notice(message: string) {
     this.hintText.setColor('#f09595');
     this.hintText.setText(message);
     this.hintTimer?.remove(false);
-    this.hintTimer = this.time.delayedCall(1000, () => this.setDefaultHint());
+    this.hintTimer = this.time.delayedCall(1200, () => this.setDefaultHint());
   }
 
   private selectCard(index: number) {
-    if (index < 0 || index >= this.cards.length) return;
+    if (index < 0 || index > this.deck.length) return;
     this.selected = index;
     this.cards.forEach((c, i) => c.setSelected(i === index));
+    this.heroCard?.setSelected(index === this.deck.length);
+  }
+
+  private onLaneClick(lane: number) {
+    const id = this.selected === this.deck.length ? 'hero' : this.deck[this.selected].id;
+    this.deploy(id, lane);
+  }
+
+  /** Clicking the hero card: rally if he's on the field, otherwise pick him to deploy. */
+  private onHeroCard() {
+    if (this.heroUnit && !this.heroUnit.dead) this.rally();
+    else this.selectCard(this.deck.length);
   }
 
   /** Player deploys a unit. Returns false (and says why) if it isn't allowed. */
   deploy(unitId: string, lane: number): boolean {
     if (!this.running) return false;
+    if (lane < 0 || lane >= BATTLE.lanes) return false;
+    if (unitId === 'hero') return this.deployHero(lane);
+
     const index = this.deck.findIndex((d) => d.id === unitId);
-    if (index < 0 || lane < 0 || lane >= BATTLE.lanes) return false;
+    if (index < 0) return false;
     const def = this.deck[index];
 
     if (this.cooldowns[index] > 0) {
@@ -224,12 +315,48 @@ export class BattleScene extends Phaser.Scene {
     return true;
   }
 
-  private spawnUnit(def: UnitDef, side: Side, lane: number) {
+  private deployHero(lane: number): boolean {
+    if (this.heroUnit && !this.heroUnit.dead) {
+      this.notice('Hero is already out. Click his card to rally');
+      return false;
+    }
+    if (this.heroDownLeft > 0) {
+      this.notice(`Hero is down: ${Math.ceil(this.heroDownLeft)}s`);
+      return false;
+    }
+    this.stats.deployed++;
+    this.heroUnit = this.spawnUnit(HERO, 'player', lane);
+    return true;
+  }
+
+  /** The hero's rally: every friendly unit in his lane attacks faster for a few seconds. */
+  private rally(): boolean {
+    const hero = this.heroUnit;
+    if (!hero || hero.dead) return false;
+    if (this.rallyCd > 0) {
+      this.notice(`Rally ready in ${Math.ceil(this.rallyCd)}s`);
+      return false;
+    }
+    this.rallyCd = HERO.rally.cooldown;
+    for (const u of this.units) {
+      if (!u.dead && u.side === 'player' && u.lane === hero.lane) u.rallyUntil = this.elapsed + HERO.rally.duration;
+    }
+    const label = this.add
+      .text(hero.x, hero.viewY - 44, 'RALLY!', { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#fac775', stroke: '#000000', strokeThickness: 4 })
+      .setOrigin(0.5)
+      .setDepth(1000);
+    this.tweens.add({ targets: label, y: label.y - 30, alpha: 0, duration: 900, onComplete: () => label.destroy() });
+    return true;
+  }
+
+  private spawnUnit(def: UnitDef, side: Side, lane: number): Unit {
     const jitter = Math.random() * 8;
     const x = side === 'player' ? this.laneLeft + 14 + jitter : this.laneRight - 14 - jitter;
     // spawn on the middle line of the lane the player picked (tiny jitter so same-moment units aren't pixel-identical)
     const y = this.laneY(lane) + (Math.random() * 2 - 1) * 6;
-    this.units.push(new Unit(this, def, side, lane, x, y));
+    const unit = new Unit(this, def, side, lane, x, y);
+    this.units.push(unit);
+    return unit;
   }
 
   // ------------------------------------------------------------- game loop
@@ -249,49 +376,380 @@ export class BattleScene extends Phaser.Scene {
     this.elapsed += dt;
     this.coins = Math.min(BATTLE.coinCap, this.coins + BATTLE.coinsPerSecond * dt);
     this.cooldowns = this.cooldowns.map((c) => Math.max(0, c - dt));
+    this.heroDownLeft = Math.max(0, this.heroDownLeft - dt);
+    this.rallyCd = Math.max(0, this.rallyCd - dt);
 
     this.spawner.update(dt);
 
-    for (const unit of this.units) {
-      if (!unit.dead) this.updateUnit(unit, dt);
+    // who is being fought by how many melee units (limits crowding around one target)
+    this.attackerCount.clear();
+    for (const u of this.units) {
+      if (u.engaged && u.engaged.dead) u.engaged = null;
+      if (u.engaged) this.attackerCount.set(u.engaged, (this.attackerCount.get(u.engaged) ?? 0) + 1);
     }
-    this.units = this.units.filter((u) => !u.dead);
-    this.separateUnits(dt);
 
+    for (const unit of this.units) {
+      if (!unit.dead) {
+        unit.setRallied(this.elapsed < unit.rallyUntil);
+        this.updateUnit(unit, dt);
+      }
+    }
+    this.updateFire(dt);
+    this.updateVan(dt);
+    this.units = this.units.filter((u) => !u.dead);
+
+    if (this.heroUnit?.dead) {
+      this.heroUnit = null;
+      this.heroDownLeft = HERO.downCooldown;
+      this.notice(`Hero down! Back in ${HERO.downCooldown}s`);
+    }
+
+    this.separateUnits(dt);
     this.checkEnd();
+  }
+
+  private attackEvery(unit: Unit): number {
+    return unit.def.attackEvery * (this.elapsed < unit.rallyUntil ? HERO.rally.attackSpeedMult : 1);
+  }
+
+  private enemyBaseOf(unit: Unit): Base {
+    return unit.side === 'player' ? this.enemyBase : this.playerBase;
+  }
+
+  private distToBase(unit: Unit): number {
+    const base = this.enemyBaseOf(unit);
+    return unit.side === 'player' ? base.front - unit.x : unit.x - base.front;
   }
 
   private updateUnit(unit: Unit, dt: number) {
     unit.cooldown = Math.max(0, unit.cooldown - dt);
 
-    // 1. an enemy unit in range on this lane: stop and fight it
-    const target = this.findTarget(unit);
-    if (target) {
+    // the getaway car just drives and rams; it never stops to fight
+    if (unit.def.type === 'charge') return this.updateCharge(unit, dt);
+
+    const action = this.pickAction(unit);
+    if (action && 'wait' in action) return; // target is already swarmed: stand and wait for a turn
+    if (action) {
       if (unit.cooldown <= 0) {
-        this.attackUnit(unit, target);
-        unit.cooldown = unit.def.attackEvery;
+        this.performAttack(unit, action);
+        unit.cooldown = this.attackEvery(unit);
       }
       return;
     }
 
-    // 2. the enemy base in range: hit it
-    const base = unit.side === 'player' ? this.enemyBase : this.playerBase;
-    const distToBase = unit.side === 'player' ? base.front - unit.x : unit.x - base.front;
-    if (distToBase <= unit.def.range) {
-      if (unit.cooldown <= 0) {
-        this.attackBase(unit, base);
-        unit.cooldown = unit.def.attackEvery;
-      }
-      return;
-    }
-
-    // 3. nothing in reach: keep walking, unless a friend is right in front.
+    // nothing in reach: keep walking, unless a friend is right in front.
     // Then wait a moment: the spacing pass slides one of us aside, and if the
     // lane is full we simply queue up behind them.
     if (this.blockedByFriend(unit)) return;
     unit.x += unit.dir * unit.def.speed * dt;
     unit.syncView();
   }
+
+  /**
+   * Targeting rules:
+   * - melee and ranged units shoot the nearest enemy in front of them in their lane;
+   * - rockets prefer the enemy base (a building) when it's in range, otherwise
+   *   the spot that hits the biggest group;
+   * - when no unit is in reach, anyone in range of the enemy base attacks it.
+   */
+  private pickAction(unit: Unit): Action | null {
+    const base = this.enemyBaseOf(unit);
+    const baseInRange = this.distToBase(unit) <= unit.def.range;
+    if (unit.def.type === 'splash' && baseInRange) return { base };
+
+    if (unit.def.type === 'melee') {
+      // melee: only a few can hit the same target; the rest wait behind
+      const reach = this.enemiesInReach(unit);
+      for (const c of reach) {
+        const n = this.attackerCount.get(c) ?? 0;
+        if (unit.engaged === c || n < BATTLE.meleeFrontage) {
+          if (unit.engaged !== c) {
+            unit.engaged = c;
+            this.attackerCount.set(c, n + 1);
+          }
+          return { unit: c };
+        }
+      }
+      unit.engaged = null;
+      if (reach.length) return { wait: true };
+      if (baseInRange) return { base };
+      return null;
+    }
+
+    const target = unit.def.type === 'splash' ? this.findGroupTarget(unit) : this.findTarget(unit);
+    if (target) return { unit: target };
+    if (baseInRange) return { base };
+    return null;
+  }
+
+  /** Living enemies on this unit's lane within reach, nearest first. */
+  private enemiesInReach(unit: Unit): Unit[] {
+    const lo = unit.def.minRange ?? -BEHIND_MARGIN;
+    const out: { u: Unit; d: number }[] = [];
+    for (const other of this.units) {
+      if (other.dead || other.side === unit.side || other.lane !== unit.lane) continue;
+      const dist = (other.x - unit.x) * unit.dir;
+      if (dist < lo || dist > unit.def.range) continue;
+      out.push({ u: other, d: dist });
+    }
+    return out.sort((a, b) => a.d - b.d).map((o) => o.u);
+  }
+
+  /** Nearest living enemy on the same lane that is within this unit's range (and past its minimum range). */
+  private findTarget(unit: Unit): Unit | undefined {
+    let best: Unit | undefined;
+    let bestDist = Infinity;
+    const lo = unit.def.minRange ?? -BEHIND_MARGIN;
+    for (const other of this.units) {
+      if (other.dead || other.side === unit.side || other.lane !== unit.lane) continue;
+      const dist = (other.x - unit.x) * unit.dir; // positive = in front of this unit
+      if (dist < lo || dist > unit.def.range) continue;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = other;
+      }
+    }
+    return best;
+  }
+
+  /** For splash units: the enemy in range with the most other enemies around it. */
+  private findGroupTarget(unit: Unit): Unit | undefined {
+    const radius = unit.def.splashRadius ?? 60;
+    const lo = unit.def.minRange ?? -BEHIND_MARGIN;
+    let best: Unit | undefined;
+    let bestScore = -1;
+    let bestDist = Infinity;
+    for (const other of this.units) {
+      if (other.dead || other.side === unit.side || other.lane !== unit.lane) continue;
+      const dist = (other.x - unit.x) * unit.dir;
+      if (dist < lo || dist > unit.def.range) continue;
+      let score = 0;
+      for (const o2 of this.units) {
+        if (!o2.dead && o2.side === other.side && o2.lane === other.lane && Math.abs(o2.x - other.x) <= radius) score++;
+      }
+      if (score > bestScore || (score === bestScore && dist < bestDist)) {
+        best = other;
+        bestScore = score;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  // ---------------------------------------------------------------- attacks
+
+  private performAttack(unit: Unit, action: Exclude<Action, { wait: true }>) {
+    const def = unit.def;
+    const y = unit.viewY;
+    switch (def.type) {
+      case 'ranged': {
+        if ('unit' in action) {
+          this.tracer(unit.x, y, action.unit.x, action.unit.viewY, 0xfac775);
+          this.dealDamage(action.unit, def.damage, 'ranged', unit.dir, def);
+        } else {
+          this.tracer(unit.x, y, action.base.front, y, 0xfac775);
+          this.damageBase(action.base, def.damage, 'ranged', unit.dir, y);
+        }
+        break;
+      }
+      case 'splash': {
+        const cx = 'unit' in action ? action.unit.x : action.base.front;
+        const cy = 'unit' in action ? action.unit.viewY : y;
+        this.tracer(unit.x, y, cx, cy, 0xef9f27);
+        this.explode(cx, cy, def.splashRadius ?? 60);
+        if ('unit' in action) {
+          const lane = action.unit.lane;
+          const side = action.unit.side;
+          for (const other of [...this.units]) {
+            if (other.dead || other.side !== side || other.lane !== lane) continue;
+            if (other === action.unit) this.dealDamage(other, def.damage, 'splash', unit.dir, def);
+            else if (Math.abs(other.x - cx) <= (def.splashRadius ?? 60))
+              this.dealDamage(other, def.damage * (def.splashFactor ?? 0.6), 'splash', unit.dir, def);
+          }
+        } else {
+          this.damageBase(action.base, def.damage, 'splash', unit.dir, y);
+        }
+        break;
+      }
+      case 'fire': {
+        if ('unit' in action) {
+          this.tracer(unit.x, y, action.unit.x, action.unit.viewY, 0xef6c1a);
+          this.startFire(unit, action.unit.x, action.unit.lane);
+        } else {
+          // a fire patch can't burn a building, so a thrown bottle just chips it
+          this.damageBase(action.base, def.damage * (def.burnSeconds ?? 3), 'fire', unit.dir, y);
+        }
+        break;
+      }
+      default: {
+        // melee
+        if ('unit' in action) this.dealDamage(action.unit, def.damage, 'melee', unit.dir, def);
+        else this.damageBase(action.base, def.damage, 'melee', unit.dir, y);
+      }
+    }
+  }
+
+  /** The getaway car: drives at full speed, rams every unit it touches once, and is used up at the base. */
+  private updateCharge(unit: Unit, dt: number) {
+    if (this.distToBase(unit) <= unit.def.range) {
+      this.damageBase(this.enemyBaseOf(unit), unit.def.damage, 'ram', unit.dir, unit.viewY);
+      unit.takeDamage(this, unit.hp + 1); // the car is spent
+      return;
+    }
+    for (const other of this.units) {
+      if (other.dead || other.side === unit.side || other.lane !== unit.lane || unit.rammed.has(other)) continue;
+      const ahead = (other.x - unit.x) * unit.dir;
+      if (ahead < -14 || ahead > 24) continue;
+      unit.rammed.add(other);
+      this.dealDamage(other, unit.def.damage, 'ram', unit.dir, unit.def);
+      if (unit.takeDamage(this, unit.def.ramCost ?? 75)) {
+        if (unit.side === 'player') this.stats.lost++;
+        else this.stats.kills++;
+        return;
+      }
+    }
+    unit.x += unit.dir * unit.def.speed * dt;
+    unit.syncView();
+  }
+
+  private startFire(thrower: Unit, x: number, lane: number) {
+    const radius = thrower.def.splashRadius ?? 55;
+    const view = this.add
+      .ellipse(x, this.laneY(lane), radius * 2, Math.min(this.laneHeight * 0.7, radius * 1.4), 0xef6c1a, 0.45)
+      .setDepth(5);
+    this.tweens.add({ targets: view, alpha: { from: 0.55, to: 0.25 }, duration: 260, yoyo: true, repeat: -1 });
+    this.fireZones.push({
+      side: thrower.side,
+      lane,
+      x,
+      radius,
+      left: thrower.def.burnSeconds ?? 3,
+      tick: FIRE_TICK,
+      dps: thrower.def.damage,
+      def: thrower.def,
+      view,
+    });
+  }
+
+  private updateFire(dt: number) {
+    for (const z of this.fireZones) {
+      z.left -= dt;
+      z.tick -= dt;
+      if (z.tick <= 0) {
+        z.tick += FIRE_TICK;
+        for (const u of [...this.units]) {
+          if (u.dead || u.side === z.side || u.lane !== z.lane) continue;
+          if (Math.abs(u.x - z.x) <= z.radius) this.dealDamage(u, z.dps * FIRE_TICK, 'fire', 1, z.def);
+        }
+      }
+      if (z.left <= 0) z.view.destroy();
+    }
+    this.fireZones = this.fireZones.filter((z) => z.left > 0);
+  }
+
+  // ----------------------------------------------------------- damage + heat
+
+  /** All damage to units goes through here: resistances, floating numbers, heat, kill counts. */
+  private dealDamage(target: Unit, amount: number, kind: DamageKind, dir: number, attacker?: UnitDef) {
+    let dmg = amount;
+    if (kind === 'ranged' && target.def.rangedResist !== undefined) dmg *= target.def.rangedResist;
+    // counters from the design doc: strong against / weak against
+    let mark = 0;
+    if (attacker) {
+      if (attacker.strongVs.includes(target.def.id)) { dmg *= BATTLE.counter.strong; mark = 1; }
+      else if (attacker.weakVs.includes(target.def.id)) { dmg *= BATTLE.counter.weak; mark = -1; }
+    }
+    this.hitEffect(target.x, target.viewY, dmg, kind, dir, mark);
+    this.addHeat(dmg);
+    if (target.takeDamage(this, dmg)) {
+      if (target.side === 'enemy') this.stats.kills++;
+      else this.stats.lost++;
+    }
+  }
+
+  private damageBase(base: Base, amount: number, kind: DamageKind, dir: number, y: number) {
+    this.hitEffect(base.front - dir * 6, y, amount, kind, dir);
+    this.addHeat(amount);
+    base.hp = Math.max(0, base.hp - amount);
+    base.barFill.setSize(base.barW * (base.hp / base.maxHp), 12);
+    base.hpText.setText(String(Math.ceil(base.hp)));
+    this.tweens.add({ targets: base.body, alpha: { from: 0.6, to: 1 }, duration: 120 });
+  }
+
+  private addHeat(damage: number) {
+    if (this.van) return; // the raid is already on its way
+    this.heat += damage * BATTLE.heat.perDamage;
+    if (this.heat >= 100) {
+      this.heat = 0;
+      this.startVan();
+    }
+  }
+
+  // ------------------------------------------------------------ police van
+
+  private startVan() {
+    const lane = Math.floor(Math.random() * BATTLE.lanes);
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const y = this.laneY(lane);
+    const cx = (this.laneLeft + this.laneRight) / 2;
+    const stripe = this.add
+      .rectangle(cx, y, this.laneRight - this.laneLeft, this.laneHeight, 0xe24b4a, 0.28)
+      .setDepth(800);
+    this.tweens.add({ targets: stripe, alpha: { from: 0.45, to: 0.1 }, duration: 250, yoyo: true, repeat: -1 });
+    const text = this.add
+      .text(cx, y - this.laneHeight / 2 + 18, 'POLICE RAID!', {
+        fontFamily: FONT,
+        fontSize: '22px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#000000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(801);
+    this.van = {
+      lane,
+      dir,
+      warnLeft: BATTLE.heat.warning,
+      driving: false,
+      x: dir > 0 ? this.laneLeft : this.laneRight,
+      hit: new Set(),
+      warn: [stripe, text],
+    };
+  }
+
+  private updateVan(dt: number) {
+    const van = this.van;
+    if (!van) return;
+    if (!van.driving) {
+      van.warnLeft -= dt;
+      if (van.warnLeft > 0) return;
+      van.driving = true;
+      van.warn.forEach((o) => o.destroy());
+      van.warn = [];
+      const body = this.add.rectangle(0, 0, 72, 30, 0xf1efe8).setStrokeStyle(2, 0x1d1d2b);
+      const stripe = this.add.rectangle(0, 0, 72, 8, 0x3b8bd4);
+      const light = this.add.rectangle(0, -18, 14, 6, 0xe24b4a);
+      van.view = this.add.container(van.x, this.laneY(van.lane), [body, stripe, light]).setDepth(1500);
+      return;
+    }
+    van.x += van.dir * BATTLE.heat.vanSpeed * dt;
+    van.view?.setX(van.x);
+    for (const u of [...this.units]) {
+      if (u.dead || u.lane !== van.lane || van.hit.has(u)) continue;
+      if (Math.abs(u.x - van.x) <= 38) {
+        van.hit.add(u);
+        this.dealDamage(u, BATTLE.heat.vanDamage, 'van', van.dir);
+      }
+    }
+    const done = van.dir > 0 ? van.x > this.laneRight + 40 : van.x < this.laneLeft - 40;
+    if (done) {
+      van.view?.destroy();
+      this.van = null;
+    }
+  }
+
+  // ------------------------------------------------------------- spacing
 
   private blockedByFriend(unit: Unit): boolean {
     // Near the enemy, never wait in line: walk in and fight. The spacing pass
@@ -340,56 +798,27 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  /** Nearest living enemy on the same lane that is within this unit's range. */
-  private findTarget(unit: Unit): Unit | undefined {
-    let best: Unit | undefined;
-    let bestDist = Infinity;
-    for (const other of this.units) {
-      if (other.dead || other.side === unit.side || other.lane !== unit.lane) continue;
-      const dist = (other.x - unit.x) * unit.dir; // positive = in front of this unit
-      if (dist < -BEHIND_MARGIN || dist > unit.def.range) continue;
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = other;
-      }
-    }
-    return best;
-  }
+  // ---------------------------------------------------------------- effects
 
-  private attackUnit(attacker: Unit, target: Unit) {
-    if (attacker.def.range > 60) this.tracer(attacker.x, attacker.viewY, target.x, target.viewY);
-    this.hitEffect(target.x, target.viewY, attacker.def.damage, attacker.def.range <= 60, attacker.dir);
-    const killed = target.takeDamage(this, attacker.def.damage);
-    if (killed) {
-      if (target.side === 'enemy') this.stats.kills++;
-      else this.stats.lost++;
-    }
-  }
-
-  private attackBase(attacker: Unit, base: Base) {
-    if (attacker.def.range > 60) this.tracer(attacker.x, attacker.viewY, base.front, attacker.viewY);
-    this.hitEffect(base.front - attacker.dir * 6, attacker.viewY, attacker.def.damage, attacker.def.range <= 60, attacker.dir);
-    base.hp = Math.max(0, base.hp - attacker.def.damage);
-    base.barFill.setSize(base.barW * (base.hp / base.maxHp), 12);
-    base.hpText.setText(String(Math.ceil(base.hp)));
-    this.tweens.add({ targets: base.body, alpha: { from: 0.6, to: 1 }, duration: 120 });
-  }
-
-  /** Floating damage number, plus a quick white slash for melee hits. */
-  private hitEffect(x: number, y: number, damage: number, melee: boolean, dir: number) {
-    if (melee) {
+  /** Floating damage number, plus a quick white slash for melee and ram hits. */
+  private hitEffect(x: number, y: number, damage: number, kind: DamageKind, dir: number, mark = 0) {
+    if (kind === 'melee' || kind === 'ram') {
       const slash = this.add
         .rectangle(x - dir * 8, y - 4, 26, 4, 0xffffff)
         .setRotation(dir > 0 ? 0.7 : -0.7)
         .setDepth(950);
       this.tweens.add({ targets: slash, alpha: 0, scaleX: 1.4, duration: 130, onComplete: () => slash.destroy() });
     }
+    // a counter hit ("strong against") is drawn bigger with a "!"; a weak hit is dim
+    const color =
+      mark > 0 ? '#ffe066' : mark < 0 ? '#9a9890' : kind === 'fire' ? '#ffb070' : kind === 'van' ? '#8ec5ff' : kind === 'splash' ? '#ffd27a' : '#ffffff';
+    const big = mark > 0 || kind === 'ram' || kind === 'van' || kind === 'splash';
     const text = this.add
-      .text(x + (Math.random() * 14 - 7), y - 28, String(Math.round(damage)), {
+      .text(x + (Math.random() * 14 - 7), y - 28, String(Math.max(1, Math.round(damage))) + (mark > 0 ? '!' : ''), {
         fontFamily: FONT,
-        fontSize: '16px',
+        fontSize: big ? '20px' : '16px',
         fontStyle: 'bold',
-        color: '#ffffff',
+        color,
         stroke: '#000000',
         strokeThickness: 3,
       })
@@ -398,11 +827,16 @@ export class BattleScene extends Phaser.Scene {
     this.tweens.add({ targets: text, y: text.y - 26, alpha: 0, duration: 600, onComplete: () => text.destroy() });
   }
 
-  /** A short gold line from shooter to target so ranged hits are visible. */
-  private tracer(x1: number, y1: number, x2: number, y2: number) {
+  private explode(x: number, y: number, radius: number) {
+    const ring = this.add.circle(x, y, radius, 0xef9f27, 0.4).setDepth(940);
+    this.tweens.add({ targets: ring, scale: 1.3, alpha: 0, duration: 260, onComplete: () => ring.destroy() });
+  }
+
+  /** A short line from shooter to target so ranged hits are visible. */
+  private tracer(x1: number, y1: number, x2: number, y2: number, color: number) {
     const len = Phaser.Math.Distance.Between(x1, y1, x2, y2);
     const angle = Phaser.Math.Angle.Between(x1, y1, x2, y2);
-    const line = this.add.rectangle((x1 + x2) / 2, (y1 + y2) / 2, len, 2, 0xfac775).setRotation(angle).setDepth(900);
+    const line = this.add.rectangle((x1 + x2) / 2, (y1 + y2) / 2, len, 2, color).setRotation(angle).setDepth(900);
     this.tweens.add({ targets: line, alpha: 0, duration: 90, onComplete: () => line.destroy() });
   }
 
@@ -449,6 +883,18 @@ export class BattleScene extends Phaser.Scene {
     this.timerText.setText(formatTime(left));
     this.timerText.setColor(left <= 30 ? '#f09595' : COLORS.text);
 
-    this.cards.forEach((card, i) => card.refresh(this.coins, this.cooldowns[i]));
+    this.heatFill.setSize((this.heatBarW * Math.min(100, this.heat)) / 100, 14);
+    this.heatFill.setFillStyle(this.van ? 0xe24b4a : this.heat > 75 ? 0xef9f27 : 0x3b8bd4);
+
+    for (let i = 0; i < this.cards.length; i++) this.cards[i].refresh(this.coins, this.cooldowns[i]);
+
+    if (this.heroUnit && !this.heroUnit.dead) {
+      const ready = this.rallyCd <= 0;
+      this.heroCard.refreshHero('Rally', ready ? 'Click: rally lane' : `Ready in ${Math.ceil(this.rallyCd)}s`, ready, this.rallyCd / HERO.rally.cooldown);
+    } else if (this.heroDownLeft > 0) {
+      this.heroCard.refreshHero(`Down ${Math.ceil(this.heroDownLeft)}s`, 'Recovering', false, this.heroDownLeft / HERO.downCooldown);
+    } else {
+      this.heroCard.refreshHero('Free', 'HP ' + HERO.hp + ' · Hero', true, 0);
+    }
   }
 }
