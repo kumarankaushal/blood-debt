@@ -1,7 +1,7 @@
 {
   "lanes": 3,
   "startCoins": 150,
-  "coinsPerSecond": 10,
+  "coinsPerSecond": 12,
   "coinCap": 1000,
   "baseHp": 5000,
   "timeLimitSeconds": 240,
@@ -11,10 +11,10 @@
     "gunner"
   ],
   "enemy": {
-    "startCoins": 120,
-    "coinsPerSecond": 10,
+    "startCoins": 100,
+    "coinsPerSecond": 8.5,
     "coinCap": 1000,
-    "spawnMin": 2.5,
-    "spawnMax": 4.0
+    "spawnMin": 3.0,
+    "spawnMax": 5.0
   }
 }
