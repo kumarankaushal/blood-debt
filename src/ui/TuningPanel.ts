@@ -35,6 +35,7 @@ const UNIT_FIELDS: [string, string][] = [
 
 const BATTLE_FIELDS: [string, string][] = [
   ['coinsPerSecond', 'Your coins per second'],
+  ['moveScale', 'Walking speed scale'],
   ['enemy.coinsPerSecond', 'Enemy coins per second'],
   ['enemy.spawnMin', 'Enemy deploy gap min (s)'],
   ['enemy.spawnMax', 'Enemy deploy gap max (s)'],

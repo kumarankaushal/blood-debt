@@ -482,7 +482,7 @@ export class BattleScene extends Phaser.Scene {
     // Then wait a moment: the spacing pass slides one of us aside, and if the
     // lane is full we simply queue up behind them.
     if (this.blockedByFriend(unit)) return;
-    unit.x += unit.dir * unit.def.speed * dt;
+    unit.x += unit.dir * unit.def.speed * BATTLE.moveScale * dt;
     unit.syncView();
   }
 
@@ -649,7 +649,7 @@ export class BattleScene extends Phaser.Scene {
         return;
       }
     }
-    unit.x += unit.dir * unit.def.speed * dt;
+    unit.x += unit.dir * unit.def.speed * BATTLE.moveScale * dt;
     unit.syncView();
   }
 
@@ -714,7 +714,8 @@ export class BattleScene extends Phaser.Scene {
         if (!u.burnFromSpread) {
           const radius = src.spreadRadius ?? 50;
           for (const other of this.units) {
-            if (other === u || other.dead || other.lane !== u.lane || other.burnLeft > 0) continue;
+            // fire only jumps between units on the SAME side as the burning one (your own units never catch your bottles' fire)
+            if (other === u || other.dead || other.side !== u.side || other.lane !== u.lane || other.burnLeft > 0) continue;
             if (Math.abs(other.x - u.x) <= radius) this.ignite(other, src.spreadSeconds ?? 3, src, true);
           }
         }

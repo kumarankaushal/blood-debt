@@ -1,7 +1,7 @@
 {
   "lanes": 3,
   "startCoins": 150,
-  "coinsPerSecond": 12,
+  "coinsPerSecond": 8,
   "coinCap": 1000,
   "baseHp": 5000,
   "timeLimitSeconds": 240,
@@ -17,7 +17,7 @@
   ],
   "enemy": {
     "startCoins": 150,
-    "coinsPerSecond": 10.5,
+    "coinsPerSecond": 7,
     "coinCap": 1000,
     "spawnMin": 2.2,
     "spawnMax": 3.8
@@ -32,5 +32,6 @@
     "strong": 2.0,
     "weak": 0.6
   },
-  "meleeFrontage": 3
+  "meleeFrontage": 3,
+  "moveScale": 0.7
 }

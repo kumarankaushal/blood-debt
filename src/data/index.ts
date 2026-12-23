@@ -88,6 +88,7 @@ export interface BattleConfig {
   lanes: number;
   startCoins: number;
   coinsPerSecond: number;
+  moveScale: number; // multiplies every unit's walking speed (lower = slower battles)
   coinCap: number;
   baseHp: number;
   timeLimitSeconds: number;

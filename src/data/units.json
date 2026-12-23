@@ -22,12 +22,12 @@
   {
     "id": "machete",
     "name": "Machete runner",
-    "cost": 110,
-    "hp": 110,
+    "cost": 100,
+    "hp": 140,
     "damage": 30,
     "attackEvery": 0.9,
     "range": 30,
-    "speed": 100,
+    "speed": 115,
     "cooldown": 3,
     "type": "melee",
     "unlock": "kutty",
@@ -108,7 +108,7 @@
   {
     "id": "gunner",
     "name": "Machine gunner",
-    "cost": 230,
+    "cost": 240,
     "hp": 220,
     "damage": 8,
     "attackEvery": 0.2,
@@ -130,7 +130,7 @@
   {
     "id": "rocket",
     "name": "Rocket launcher",
-    "cost": 400,
+    "cost": 430,
     "hp": 160,
     "damage": 120,
     "attackEvery": 2.5,
