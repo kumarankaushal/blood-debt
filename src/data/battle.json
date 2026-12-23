@@ -16,11 +16,11 @@
     "car"
   ],
   "enemy": {
-    "startCoins": 100,
-    "coinsPerSecond": 8.5,
+    "startCoins": 150,
+    "coinsPerSecond": 10.5,
     "coinCap": 1000,
-    "spawnMin": 3.0,
-    "spawnMax": 5.0
+    "spawnMin": 2.2,
+    "spawnMax": 3.8
   },
   "heat": {
     "perDamage": 0.02,

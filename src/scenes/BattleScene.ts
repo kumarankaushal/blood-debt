@@ -81,6 +81,12 @@ export class BattleScene extends Phaser.Scene {
   private rallyCd = 0;
 
   private coins = 0;
+  private enemyCoins = 0; // only used in the 'play both sides' debug mode
+  private enemyCooldowns: number[] = [];
+  private mode: 'ai' | 'self' = 'ai';
+  private side: Side = 'player'; // which side the mouse and keys control right now
+  private sideButtonText?: Phaser.GameObjects.Text;
+  private numberPool: Phaser.GameObjects.Text[] = []; // reused floating damage numbers
   private heat = 0;
   private elapsed = 0;
   private acc = 0;
@@ -105,7 +111,10 @@ export class BattleScene extends Phaser.Scene {
     super('Battle');
   }
 
-  create() {
+  create(data?: { mode?: string }) {
+    this.mode = data?.mode === 'self' ? 'self' : 'ai';
+    this.side = 'player';
+    this.numberPool = [];
     // scene.restart() runs create() again but keeps the object, so reset everything here
     this.units = [];
     this.cards = [];
@@ -114,7 +123,9 @@ export class BattleScene extends Phaser.Scene {
     this.heroUnit = null;
     this.heroDownLeft = 0;
     this.rallyCd = 0;
-    this.coins = BATTLE.startCoins;
+    // debug mode: both sides start full so counters can be tried straight away
+    this.coins = this.mode === 'self' ? BATTLE.coinCap : BATTLE.startCoins;
+    this.enemyCoins = this.coins;
     this.heat = 0;
     this.elapsed = 0;
     this.acc = 0;
@@ -123,6 +134,7 @@ export class BattleScene extends Phaser.Scene {
     this.stats = { deployed: 0, kills: 0, lost: 0 };
     this.deck = BATTLE.deck.map(unitById);
     this.cooldowns = this.deck.map(() => 0);
+    this.enemyCooldowns = this.deck.map(() => 0);
 
     const { width, height } = this.scale;
     const fieldBottom = height - 150;
@@ -150,6 +162,7 @@ export class BattleScene extends Phaser.Scene {
       });
       kb.on('keydown-NINE', () => this.onHeroCard());
       kb.on('keydown-F2', () => this.tuning?.toggle());
+      if (this.mode === 'self') kb.on('keydown-TAB', (e: KeyboardEvent) => { e.preventDefault(); this.toggleSide(); });
     }
     const wasVisible = this.tuning?.visible ?? false;
     this.tuning?.destroy();
@@ -170,11 +183,18 @@ export class BattleScene extends Phaser.Scene {
   private buildHud(width: number) {
     this.add.rectangle(width / 2, 40, width - 24, 64, COLORS.panel);
     this.coinText = this.add.text(32, 24, '', { fontFamily: FONT, fontSize: '26px', color: COLORS.gold });
-    this.add.text(250, 31, `+${BATTLE.coinsPerSecond} per second`, {
-      fontFamily: FONT,
-      fontSize: '16px',
-      color: COLORS.textMuted,
-    });
+    if (this.mode === 'self') {
+      // debug mode: one button switches which side you are controlling (also the Tab key)
+      const b = createButton(this, 310, 40, 'Side: YOU', () => this.toggleSide(), 130, 40);
+      this.sideButtonText = b.list[1] as Phaser.GameObjects.Text;
+      this.sideButtonText.setFontSize(18);
+    } else {
+      this.add.text(250, 31, `+${BATTLE.coinsPerSecond} per second`, {
+        fontFamily: FONT,
+        fontSize: '16px',
+        color: COLORS.textMuted,
+      });
+    }
 
     // heat meter: fills as both sides fight; at 100% a police van drives down a lane
     this.add.text(380, 31, 'HEAT', { fontFamily: FONT, fontSize: '16px', color: COLORS.textMuted });
@@ -262,7 +282,11 @@ export class BattleScene extends Phaser.Scene {
 
   private setDefaultHint() {
     this.hintText.setColor(COLORS.textMuted);
-    this.hintText.setText('Keys 1-8 units, 9 hero\nPick a card, then click a lane');
+    this.hintText.setText(
+      this.mode === 'self'
+        ? 'DEBUG: you control both sides\nTab switches side · keys 1-8 units, then click a lane'
+        : 'Keys 1-8 units, 9 hero\nPick a card, then click a lane',
+    );
   }
 
   private notice(message: string) {
@@ -270,6 +294,15 @@ export class BattleScene extends Phaser.Scene {
     this.hintText.setText(message);
     this.hintTimer?.remove(false);
     this.hintTimer = this.time.delayedCall(1200, () => this.setDefaultHint());
+  }
+
+  /** Debug mode only: switch between controlling your side and the enemy's. */
+  private toggleSide() {
+    if (this.mode !== 'self') return;
+    this.side = this.side === 'player' ? 'enemy' : 'player';
+    this.sideButtonText?.setText(this.side === 'player' ? 'Side: YOU' : 'Side: ENEMY');
+    this.sideButtonText?.setColor(this.side === 'player' ? COLORS.text : '#f09595');
+    if (this.selected === this.deck.length && this.side === 'enemy') this.selectCard(0);
   }
 
   private selectCard(index: number) {
@@ -280,38 +313,43 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private onLaneClick(lane: number) {
+    if (this.selected === this.deck.length && this.side === 'enemy') return this.notice('The hero is on your side only');
     const id = this.selected === this.deck.length ? 'hero' : this.deck[this.selected].id;
     this.deploy(id, lane);
   }
 
   /** Clicking the hero card: rally if he's on the field, otherwise pick him to deploy. */
   private onHeroCard() {
+    if (this.side === 'enemy') return this.notice('The hero is on your side only');
     if (this.heroUnit && !this.heroUnit.dead) this.rally();
     else this.selectCard(this.deck.length);
   }
 
   /** Player deploys a unit. Returns false (and says why) if it isn't allowed. */
-  deploy(unitId: string, lane: number): boolean {
+  deploy(unitId: string, lane: number, side: Side = this.side): boolean {
     if (!this.running) return false;
     if (lane < 0 || lane >= BATTLE.lanes) return false;
-    if (unitId === 'hero') return this.deployHero(lane);
+    if (unitId === 'hero') return side === 'player' && this.deployHero(lane);
 
     const index = this.deck.findIndex((d) => d.id === unitId);
     if (index < 0) return false;
     const def = this.deck[index];
 
-    if (this.cooldowns[index] > 0) {
+    const mine = side === 'player';
+    const cds = mine ? this.cooldowns : this.enemyCooldowns;
+    if (cds[index] > 0) {
       this.notice(`${def.name} is recharging`);
       return false;
     }
-    if (this.coins < def.cost) {
+    if ((mine ? this.coins : this.enemyCoins) < def.cost) {
       this.notice(`Need ${def.cost} coins`);
       return false;
     }
-    this.coins -= def.cost;
-    this.cooldowns[index] = def.cooldown;
-    this.stats.deployed++;
-    this.spawnUnit(def, 'player', lane);
+    if (mine) this.coins -= def.cost;
+    else this.enemyCoins -= def.cost;
+    cds[index] = def.cooldown;
+    if (mine) this.stats.deployed++;
+    this.spawnUnit(def, side, lane);
     return true;
   }
 
@@ -376,10 +414,12 @@ export class BattleScene extends Phaser.Scene {
     this.elapsed += dt;
     this.coins = Math.min(BATTLE.coinCap, this.coins + BATTLE.coinsPerSecond * dt);
     this.cooldowns = this.cooldowns.map((c) => Math.max(0, c - dt));
+    this.enemyCooldowns = this.enemyCooldowns.map((c) => Math.max(0, c - dt));
+    if (this.mode === 'self') this.enemyCoins = Math.min(BATTLE.coinCap, this.enemyCoins + BATTLE.coinsPerSecond * dt);
     this.heroDownLeft = Math.max(0, this.heroDownLeft - dt);
     this.rallyCd = Math.max(0, this.rallyCd - dt);
 
-    this.spawner.update(dt);
+    if (this.mode === 'ai') this.spawner.update(dt);
 
     // who is being fought by how many melee units (limits crowding around one target)
     this.attackerCount.clear();
@@ -813,18 +853,33 @@ export class BattleScene extends Phaser.Scene {
     const color =
       mark > 0 ? '#ffe066' : mark < 0 ? '#9a9890' : kind === 'fire' ? '#ffb070' : kind === 'van' ? '#8ec5ff' : kind === 'splash' ? '#ffd27a' : '#ffffff';
     const big = mark > 0 || kind === 'ram' || kind === 'van' || kind === 'splash';
-    const text = this.add
-      .text(x + (Math.random() * 14 - 7), y - 28, String(Math.max(1, Math.round(damage))) + (mark > 0 ? '!' : ''), {
-        fontFamily: FONT,
-        fontSize: big ? '20px' : '16px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#000000',
-        strokeThickness: 3,
-      })
+    const text = this.acquireNumber();
+    if (!text) return; // too many numbers on screen already: skip this one rather than stutter
+    text
+      .setText(String(Math.max(1, Math.round(damage))) + (mark > 0 ? '!' : ''))
+      .setColor(color)
+      .setFontSize(big ? 20 : 16)
+      .setPosition(x + (Math.random() * 14 - 7), y - 28)
+      .setAlpha(1)
+      .setVisible(true);
+    this.tweens.add({ targets: text, y: text.y - 26, alpha: 0, duration: 600, onComplete: () => text.setVisible(false) });
+  }
+
+  /**
+   * Floating damage numbers are reused instead of created per hit: making a
+   * new text object each time (30 at once when the police van drives through
+   * a packed lane) caused a visible stutter. At most 36 are alive at once.
+   */
+  private acquireNumber(): Phaser.GameObjects.Text | null {
+    for (const t of this.numberPool) if (!t.visible) return t;
+    if (this.numberPool.length >= 36) return null;
+    const t = this.add
+      .text(0, 0, '', { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 3 })
       .setOrigin(0.5)
-      .setDepth(1000);
-    this.tweens.add({ targets: text, y: text.y - 26, alpha: 0, duration: 600, onComplete: () => text.destroy() });
+      .setDepth(1000)
+      .setVisible(false);
+    this.numberPool.push(t);
+    return t;
   }
 
   private explode(x: number, y: number, radius: number) {
@@ -866,7 +921,7 @@ export class BattleScene extends Phaser.Scene {
       result,
       reason,
       { time: this.elapsed, ...this.stats },
-      () => this.scene.restart(),
+      () => this.scene.restart({ mode: this.mode }),
       () => this.scene.start('Menu'),
     );
   }
@@ -874,10 +929,13 @@ export class BattleScene extends Phaser.Scene {
   // ----------------------------------------------------------------- HUD
 
   private refreshHud() {
-    const whole = Math.floor(this.coins);
-    const full = this.coins >= BATTLE.coinCap;
+    const mine = this.side === 'player';
+    const coins = mine ? this.coins : this.enemyCoins;
+    const cds = mine ? this.cooldowns : this.enemyCooldowns;
+    const whole = Math.floor(coins);
+    const full = coins >= BATTLE.coinCap;
     this.coinText.setText(`Coins ${whole}${full ? ' (full)' : ''}`);
-    this.coinText.setColor(full ? '#f09595' : COLORS.gold);
+    this.coinText.setColor(full ? '#f09595' : mine ? COLORS.gold : '#f0997b');
 
     const left = BATTLE.timeLimitSeconds - this.elapsed;
     this.timerText.setText(formatTime(left));
@@ -886,9 +944,11 @@ export class BattleScene extends Phaser.Scene {
     this.heatFill.setSize((this.heatBarW * Math.min(100, this.heat)) / 100, 14);
     this.heatFill.setFillStyle(this.van ? 0xe24b4a : this.heat > 75 ? 0xef9f27 : 0x3b8bd4);
 
-    for (let i = 0; i < this.cards.length; i++) this.cards[i].refresh(this.coins, this.cooldowns[i]);
+    for (let i = 0; i < this.cards.length; i++) this.cards[i].refresh(coins, cds[i]);
 
-    if (this.heroUnit && !this.heroUnit.dead) {
+    if (!mine) {
+      this.heroCard.refreshHero('Hero', 'Your side only', false, 0);
+    } else if (this.heroUnit && !this.heroUnit.dead) {
       const ready = this.rallyCd <= 0;
       this.heroCard.refreshHero('Rally', ready ? 'Click: rally lane' : `Ready in ${Math.ceil(this.rallyCd)}s`, ready, this.rallyCd / HERO.rally.cooldown);
     } else if (this.heroDownLeft > 0) {

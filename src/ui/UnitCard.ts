@@ -52,7 +52,7 @@ export class UnitCard {
       .setOrigin(0.5);
     const shortOf = (ids: string[]) => ids.map((id) => UNITS.find((u) => u.id === id)?.short ?? id).join(', ');
     const beats = scene.add
-      .text(0, 24, def.strongVs.length ? `Beats ${shortOf(def.strongVs)}` : '', { fontFamily: FONT, fontSize: '11px', color: '#5dcaa5' })
+      .text(0, 24, def.strongVs.length ? `Beats ${shortOf(def.strongVs)}` : '', { fontFamily: FONT, fontSize: def.strongVs.length > 2 ? '9px' : '11px', color: '#5dcaa5' })
       .setOrigin(0.5);
     const loses = scene.add
       .text(0, 38, def.weakVs.length ? `Weak ${shortOf(def.weakVs)}` : '', { fontFamily: FONT, fontSize: '11px', color: '#f09595' })
