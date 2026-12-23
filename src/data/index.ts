@@ -30,7 +30,10 @@ export interface UnitDef {
   minRange?: number;      // can't shoot targets closer than this (rocket)
   splashRadius?: number;  // blast radius (rocket) or size of the fire patch (molotov)
   splashFactor?: number;  // share of damage that splash victims take (rocket)
-  burnSeconds?: number;   // how long a fire patch burns (molotov); 'damage' is fire damage per second
+  burnSeconds?: number;   // how long the fire patch on the ground lasts (molotov); 'damage' is fire damage per second
+  igniteSeconds?: number; // how long a unit hit by fire keeps burning (molotov)
+  spreadSeconds?: number; // how long a unit that catches fire from a burning neighbour burns
+  spreadRadius?: number;  // how close a unit must stand to a burning one to catch fire
   rangedResist?: number;  // multiplier on damage taken from ranged attackers (brute shield)
   ramCost?: number;       // HP the car loses for each unit it rams
 }

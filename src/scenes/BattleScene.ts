@@ -435,6 +435,7 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     this.updateFire(dt);
+    this.updateBurning(dt);
     this.updateVan(dt);
     this.units = this.units.filter((u) => !u.dead);
 
@@ -617,7 +618,7 @@ export class BattleScene extends Phaser.Scene {
           this.startFire(unit, action.unit.x, action.unit.lane);
         } else {
           // a fire patch can't burn a building, so a thrown bottle just chips it
-          this.damageBase(action.base, def.damage * (def.burnSeconds ?? 3), 'fire', unit.dir, y);
+          this.damageBase(action.base, def.damage * (def.igniteSeconds ?? 5), 'fire', unit.dir, y);
         }
         break;
       }
@@ -658,7 +659,7 @@ export class BattleScene extends Phaser.Scene {
       .ellipse(x, this.laneY(lane), radius * 2, Math.min(this.laneHeight * 0.7, radius * 1.4), 0xef6c1a, 0.45)
       .setDepth(5);
     this.tweens.add({ targets: view, alpha: { from: 0.55, to: 0.25 }, duration: 260, yoyo: true, repeat: -1 });
-    this.fireZones.push({
+    const zone: FireZone = {
       side: thrower.side,
       lane,
       x,
@@ -668,7 +669,58 @@ export class BattleScene extends Phaser.Scene {
       dps: thrower.def.damage,
       def: thrower.def,
       view,
-    });
+    };
+    this.fireZones.push(zone);
+    this.igniteInZone(zone); // whoever stands in the bottle's splash catches fire right away
+  }
+
+  /** The fire patch sets enemy units standing in it alight (the burning itself does the damage). */
+  private igniteInZone(z: FireZone) {
+    for (const u of this.units) {
+      if (u.dead || u.side === z.side || u.lane !== z.lane) continue;
+      if (Math.abs(u.x - z.x) <= z.radius) this.ignite(u, z.def.igniteSeconds ?? 5, z.def, false);
+    }
+  }
+
+  /** Set a unit on fire. Does nothing if it is already burning at least as long. */
+  private ignite(unit: Unit, seconds: number, source: UnitDef, spread: boolean) {
+    if (unit.dead || unit.burnLeft >= seconds) return;
+    const wasBurning = unit.burnLeft > 0;
+    unit.burnLeft = seconds;
+    unit.burnDps = source.damage;
+    unit.burnSource = source;
+    unit.burnFromSpread = spread;
+    if (!wasBurning) unit.burnTick = FIRE_TICK;
+    unit.setBurning(true);
+  }
+
+  /**
+   * Burning: every half second a burning unit takes fire damage, and every
+   * unit of EITHER side standing close to it in the same lane catches fire for
+   * a shorter time. Fire that was caught from a neighbour does not spread again,
+   * so one bottle cannot burn down a whole lane.
+   */
+  private updateBurning(dt: number) {
+    for (const u of this.units) {
+      if (u.dead || u.burnLeft <= 0) continue;
+      u.burnLeft -= dt;
+      u.burnTick -= dt;
+      if (u.burnTick <= 0) {
+        u.burnTick += FIRE_TICK;
+        u.flicker();
+        const src = u.burnSource!;
+        this.dealDamage(u, u.burnDps * FIRE_TICK, 'fire', 1, src);
+        if (u.dead) continue;
+        if (!u.burnFromSpread) {
+          const radius = src.spreadRadius ?? 50;
+          for (const other of this.units) {
+            if (other === u || other.dead || other.lane !== u.lane || other.burnLeft > 0) continue;
+            if (Math.abs(other.x - u.x) <= radius) this.ignite(other, src.spreadSeconds ?? 3, src, true);
+          }
+        }
+      }
+      if (u.burnLeft <= 0) u.setBurning(false);
+    }
   }
 
   private updateFire(dt: number) {
@@ -679,7 +731,7 @@ export class BattleScene extends Phaser.Scene {
         z.tick += FIRE_TICK;
         for (const u of [...this.units]) {
           if (u.dead || u.side === z.side || u.lane !== z.lane) continue;
-          if (Math.abs(u.x - z.x) <= z.radius) this.dealDamage(u, z.dps * FIRE_TICK, 'fire', 1, z.def);
+          if (Math.abs(u.x - z.x) <= z.radius) this.ignite(u, z.def.igniteSeconds ?? 5, z.def, false);
         }
       }
       if (z.left <= 0) z.view.destroy();

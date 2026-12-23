@@ -81,9 +81,9 @@
   {
     "id": "molotov",
     "name": "Molotov thrower",
-    "cost": 150,
+    "cost": 140,
     "hp": 100,
-    "damage": 24,
+    "damage": 30,
     "attackEvery": 2.5,
     "range": 130,
     "speed": 55,
@@ -100,7 +100,10 @@
     ],
     "weakVs": [
       "pistol"
-    ]
+    ],
+    "igniteSeconds": 5,
+    "spreadSeconds": 3,
+    "spreadRadius": 60
   },
   {
     "id": "gunner",

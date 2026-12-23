@@ -38,6 +38,11 @@ export class Unit {
   readonly maxHp: number;
   cooldown = 0; // seconds until this unit can attack again
   dead = false;
+  burnLeft = 0; // seconds of burning left; fire damage is dealt by BattleScene while this is above 0
+  burnDps = 0;
+  burnTick = 0;
+  burnFromSpread = false; // a spread fire is shorter and does not pass on to others
+  burnSource: UnitDef | null = null;
   engaged: Unit | null = null; // the enemy this melee unit is currently fighting
   rallyUntil = 0; // game time until which the hero's rally buff lasts
   readonly rammed = new Set<Unit>(); // units a charging car has already hit
@@ -47,6 +52,7 @@ export class Unit {
   private readonly view: Phaser.GameObjects.Container;
   private readonly body: Phaser.GameObjects.Rectangle;
   private readonly hpFill: Phaser.GameObjects.Rectangle;
+  private readonly flame: Phaser.GameObjects.Ellipse;
   private readonly barW: number;
   private readonly barH = 5;
   private readonly look: Look;
@@ -85,7 +91,9 @@ export class Unit {
     const hpBack = scene.add.rectangle(0, barY, this.barW, this.barH, 0x000000, 0.6);
     this.hpFill = scene.add.rectangle(-this.barW / 2, barY, this.barW, this.barH, HP_GREEN).setOrigin(0, 0.5);
 
-    this.view = scene.add.container(x, y, [weapon, this.body, letter, hpBack, this.hpFill]);
+    // little flame above the unit while it burns (hidden otherwise)
+    this.flame = scene.add.ellipse(0, -h / 2 - 20, 14, 18, 0xff7a1a).setVisible(false);
+    this.view = scene.add.container(x, y, [weapon, this.body, letter, hpBack, this.hpFill, this.flame]);
     // units lower on the screen draw on top of units higher up
     this.view.setDepth(y);
 
@@ -112,6 +120,18 @@ export class Unit {
     if (on === this.rallied) return;
     this.rallied = on;
     this.body.setStrokeStyle(on ? 4 : this.baseStroke === 0xfac775 ? 3 : 2, on ? 0xfac775 : this.baseStroke);
+  }
+
+  /** Orange flame and outline while burning. */
+  setBurning(on: boolean) {
+    this.flame.setVisible(on);
+    if (!on) this.flame.setAlpha(1);
+    this.body.setStrokeStyle(on ? 3 : this.baseStroke === 0xfac775 ? 3 : 2, on ? 0xff7a1a : this.baseStroke);
+  }
+
+  /** Called on every fire tick so the flame flickers. */
+  flicker() {
+    this.flame.setAlpha(this.flame.alpha === 1 ? 0.55 : 1).setScale(this.flame.alpha === 1 ? 1 : 0.8);
   }
 
   /** Move the unit up or down within its lane (looks only; fighting uses x). */
