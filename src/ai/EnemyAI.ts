@@ -41,6 +41,7 @@ export class EnemyAI {
   private readonly recharge = new Map<string, number>();
   private plan: UnitDef[] | null = null;
   private queue: { def: UnitDef; lane: number }[] = [];
+  private trickled = false; // only one cheap unit between pushes, or it never saves enough
 
   constructor(
     private readonly side: Side,
@@ -62,6 +63,8 @@ export class EnemyAI {
     this.thinkIn -= dt;
     if (this.thinkIn > 0) return;
     this.thinkIn = this.cfg.spawnMin + Math.random() * (this.cfg.spawnMax - this.cfg.spawnMin);
+    // the units of a push follow each other closely, so they arrive as a group
+    if (this.queue.length) this.thinkIn = Math.min(this.thinkIn, 0.6);
     this.think();
   }
 
@@ -94,15 +97,19 @@ export class EnemyAI {
       const lane = this.pickPushLane(lanes);
       this.queue = this.plan.map((def) => ({ def, lane }));
       this.plan = null;
+      this.trickled = false;
       this.status = `Starting a push on lane ${lane + 1}`;
       return;
     }
     this.status = `Saving for ${this.plan.map((d) => d.short).join(' + ')} (${Math.floor(this.coins)}/${cost})`;
 
-    if (this.trickleIn <= 0) {
+    if (this.trickleIn <= 0 && !this.trickled) {
       this.trickleIn = this.cfg.trickleEvery;
       const cheap = this.deck.filter((d) => d.cost <= 120 && this.canBuy(d));
-      if (cheap.length) this.buy(this.random(cheap), Math.floor(Math.random() * this.lanes));
+      if (cheap.length) {
+        this.trickled = true;
+        this.buy(this.random(cheap), Math.floor(Math.random() * this.lanes));
+      }
     }
   }
 

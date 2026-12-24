@@ -1055,10 +1055,10 @@ export class BattleScene extends Phaser.Scene {
     if (this.boss?.defeated) return this.endBattle('victory', `${this.boss.def.name} is finished`);
     if (playerDown && enemyDown) return this.endBattle('draw', 'Both bases fell together');
     if (enemyDown) return this.endBattle('victory', 'You destroyed the enemy hideout');
-    if (playerDown) return this.endBattle('defeat', this.boss ? `Tip: ${this.boss.def.tip}` : 'Your safehouse was destroyed');
+    if (playerDown) return this.endBattle('defeat', this.boss ? `How to beat him: ${this.boss.def.tip}` : 'Your safehouse was destroyed');
 
     if (this.elapsed >= this.timeLimit) {
-      if (this.boss) return this.endBattle('defeat', `Time's up. Tip: ${this.boss.def.tip}`);
+      if (this.boss) return this.endBattle('defeat', `Time's up. How to beat him: ${this.boss.def.tip}`);
       const mine = this.playerBase.hp / this.playerBase.maxHp;
       const theirs = this.enemyBase.hp / this.enemyBase.maxHp;
       if (mine > theirs) return this.endBattle('victory', "Time's up, your base is in better shape");
