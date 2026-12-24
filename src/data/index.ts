@@ -7,6 +7,7 @@ import territoriesJson from './territories.json';
 import battleJson from './battle.json';
 import heroJson from './hero.json';
 import difficultyJson from './difficulty.json';
+import economyJson from './economy.json';
 
 export type UnitType = 'melee' | 'ranged' | 'fire' | 'splash' | 'charge';
 
@@ -21,7 +22,7 @@ export interface UnitDef {
   speed: number;       // pixels per second
   cooldown: number;    // seconds before the card can be used again
   type: UnitType;
-  unlock: string;      // 'start' or the boss id that unlocks it
+  unlock: string;      // 'start', or the boss id / territory id you must beat to get it
 
   short: string;       // short name for the counter hints on cards
   strongVs: string[];  // unit ids this unit deals extra damage to (from the design doc)
@@ -72,8 +73,12 @@ export interface BossDef extends UnitDef {
 export interface District {
   id: string;
   name: string;
-  coinsPerMinute: number;
+  coinsPerMinute: number; // income from EACH territory you own here
   boss: string;
+  loot: number;       // coins for each new star earned here
+  enemyLevel: number; // the gang's unit level (1 to 5), same bonus per level as yours
+  hideoutHp: number;
+  area: [number, number, number, number]; // x, y, width, height on the city map
 }
 
 export interface Territory {
@@ -82,6 +87,36 @@ export interface Territory {
   district: string;
   neighbours: string[];
   isBoss: boolean;
+  start?: boolean;     // can be attacked from the very beginning
+  x: number;           // position on the city map
+  y: number;
+  difficulty: DifficultyId;
+  enemies: string[];   // unit ids this gang uses
+  income: number;      // this gang's coins per second (for a boss: his backup's income)
+}
+
+export type SafehouseUpgrade = 'hp' | 'coins' | 'slot';
+
+export interface EconomyConfig {
+  startCash: number;
+  offlineCapHours: number;
+  crewSize: number;                // unit cards you can bring before the 'slot' upgrade
+  battleCoinsPerTerritory: number; // extra coins per second in battle for each territory owned
+  maxLevel: number;
+  levelBonus: number;   // +10% HP and damage per level
+  levelCosts: number[]; // price of level 2, 3, 4, 5, multiplied by the unit's costFactor
+  costFactor: Record<string, number>;
+  safehouse: Record<SafehouseUpgrade, { name: string; text: string; perLevel: number; costs: number[] }>;
+  stars: { baseShare: number; seconds: number; bossSeconds: number };
+  raid: {
+    everyMin: number; // battles between raids
+    everyMax: number;
+    minTerritories: number; // no raids until you own this many normal territories
+    seconds: number;  // hold this long to win
+    baseHp: number;   // a raided territory has only a small outpost, not your safehouse
+    startCoins: number;
+    coinsPerSecond: number;
+  };
 }
 
 // How the enemy side earns coins and how often it tries to deploy a unit.
@@ -123,10 +158,11 @@ export interface BattleConfig {
 export const UNITS = unitsJson as UnitDef[];
 export const BOSSES = bossesJson as unknown as BossDef[];
 export const DIFFICULTY = difficultyJson as Record<DifficultyId, DifficultyDef>;
-export const DISTRICTS = territoriesJson.districts as District[];
-export const TERRITORIES = territoriesJson.territories as Territory[];
+export const DISTRICTS = territoriesJson.districts as unknown as District[];
+export const TERRITORIES = territoriesJson.territories as unknown as Territory[];
 export const BATTLE = battleJson as BattleConfig;
 export const HERO = heroJson as HeroDef;
+export const ECONOMY = economyJson as EconomyConfig;
 
 export const unitById = (id: string): UnitDef => {
   const u = UNITS.find((x) => x.id === id);
@@ -139,3 +175,26 @@ export const bossById = (id: string): BossDef => {
   if (!b) throw new Error(`Unknown boss id: ${id}`);
   return b;
 };
+
+export const territoryById = (id: string): Territory => {
+  const t = TERRITORIES.find((x) => x.id === id);
+  if (!t) throw new Error(`Unknown territory id: ${id}`);
+  return t;
+};
+
+export const districtOf = (t: Territory): District => DISTRICTS.find((d) => d.id === t.district)!;
+
+/** A copy of a unit (or boss) with its level bonus applied. Level 1 returns the original. */
+export function atLevel<T extends UnitDef>(def: T, level: number): T {
+  if (level <= 1) return def;
+  const k = 1 + ECONOMY.levelBonus * (level - 1);
+  const out: T = { ...def, hp: Math.round(def.hp * k), damage: +(def.damage * k).toFixed(1) };
+  const skill = (def as Partial<BossDef>).skill;
+  if (skill) {
+    // a boss ability gets stronger too, but only its damage and HP numbers, never its timing
+    (out as unknown as BossDef).skill = Object.fromEntries(
+      Object.entries(skill).map(([key, v]) => [key, /(hp|damage)$/i.test(key) ? Math.round(v * k) : v]),
+    );
+  }
+  return out;
+}

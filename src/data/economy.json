@@ -1,0 +1,21 @@
+{
+  "startCash": 100,
+  "offlineCapHours": 8,
+  "crewSize": 5,
+  "battleCoinsPerTerritory": 0.05,
+
+  "maxLevel": 5,
+  "levelBonus": 0.1,
+  "levelCosts": [100, 250, 500, 1000],
+  "costFactor": { "hero": 2, "bat": 1, "machete": 1.5, "pistol": 3, "brute": 3, "molotov": 6, "gunner": 6, "rocket": 10, "car": 10 },
+
+  "safehouse": {
+    "hp":    { "name": "Stronger walls", "text": "+500 safehouse HP in battle", "perLevel": 500, "costs": [200, 500, 1500, 4000] },
+    "coins": { "name": "Better books",   "text": "+0.4 coins per second in battle", "perLevel": 0.4, "costs": [200, 600, 2000, 5000] },
+    "slot":  { "name": "Bigger crew",    "text": "Bring 1 more unit card into battle", "perLevel": 1, "costs": [3000] }
+  },
+
+  "stars": { "baseShare": 0.5, "seconds": 120, "bossSeconds": 180 },
+
+  "raid": { "everyMin": 3, "everyMax": 4, "minTerritories": 3, "seconds": 90, "baseHp": 1500, "startCoins": 350, "coinsPerSecond": 7 }
+}

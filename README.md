@@ -24,7 +24,8 @@ npm run preview  # serves dist/ so you can test the real build
 | --- | --- |
 | `src/main.ts` | Creates the game and registers every scene |
 | `src/config.ts` | Screen size, colours, font |
-| `src/scenes/` | Boot, Menu, Opponent, Battle, Map, Story |
+| `src/scenes/` | Boot, Menu, Opponent, Battle, Map, Upgrade, Crew, Story |
+| `src/campaign/` | `Campaign.ts` (territories, income, upgrades, stars, raids) and `SaveFile.ts` (localStorage, version number) |
 | `src/data/` | All game numbers as JSON: units, bosses, territories, battle rules |
 | `src/units/` | The Unit class: one gang member (box, HP bar, damage, death) |
 | `src/ai/` | `EnemyAI.ts` (reads the field, defends, counters, pushes) and `BossFight.ts` (boss abilities, kingpin stages) |
@@ -41,8 +42,21 @@ npm run preview  # serves dist/ so you can test the real build
 - Boss fights are won by beating the boss within 5:00. His hideout takes only 20% damage while he lives.
 - F2 opens the tuning panel, which also shows what the enemy AI is thinking.
 
+## City map
+
+- Attack territories next to your own. A boss opens when the rest of his district is yours.
+- Each territory pays coins per minute, also while the game is closed (up to 8 hours).
+- Spend cash on unit levels 1 to 5 and on the safehouse. Beating a boss unlocks new units.
+- Every 3 to 4 battles a gang raids one of your weakest places. Hold it for 90 seconds or lose it.
+- Progress is saved in the browser. `npm run dev` and the live site keep separate saves.
+- "Test tools (debug)" on the map must be removed before launch, like "Both sides (debug)" in the menu.
+
+When a later update changes the save, raise `SAVE_VERSION` in `SaveFile.ts` and add a step to `MIGRATIONS`.
+
 ## Balancing
 
 Change numbers in `src/data/*.json`, not in code. A unit's cost, HP, damage, range, speed and cooldown are all in `units.json`.
 
 Battle length, base HP and your coin income are in `battle.json`. The enemy's income, thinking speed and skill per level are in `difficulty.json`. Bosses, their abilities and tips are in `bosses.json`.
+
+Map positions, each gang's units and income are in `territories.json`. Upgrade prices, stars, raids and the offline limit are in `economy.json`.

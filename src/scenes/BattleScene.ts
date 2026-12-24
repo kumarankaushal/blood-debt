@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { COLORS, FONT } from '../config';
-import { BATTLE, BossDef, DIFFICULTY, DifficultyDef, DifficultyId, HERO, UnitDef, bossById, unitById } from '../data';
+import { BATTLE, BossDef, DIFFICULTY, DifficultyDef, DifficultyId, ECONOMY, HERO, HeroDef, Territory, UnitDef, atLevel, bossById, districtOf, territoryById, unitById } from '../data';
+import { campaign } from '../campaign/Campaign';
 import { EnemyAI } from '../ai/EnemyAI';
 import { BossFight } from '../ai/BossFight';
 import { Unit, Side } from '../units/Unit';
@@ -61,6 +62,8 @@ export interface BattleSetup {
   mode?: 'ai' | 'self';
   difficulty?: DifficultyId;
   boss?: string;
+  territory?: string; // set when the battle is for a place on the city map
+  raid?: boolean;     // you are defending that territory, not attacking it
 }
 
 type Action = { unit: Unit } | { base: Base } | { wait: true };
@@ -82,6 +85,10 @@ export class BattleScene extends Phaser.Scene {
   private enemyBase!: Base;
   private ai!: EnemyAI;
   private setup: BattleSetup = {};
+  private territory: Territory | null = null; // null in quick battles
+  private raid = false;
+  private hero: HeroDef = HERO;
+  private coinRate = 0;
   private enemyCfg!: DifficultyDef;
   private boss: BossFight | null = null;
   private banner?: Phaser.GameObjects.Text;
@@ -125,12 +132,26 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create(data?: BattleSetup) {
-    this.setup = { mode: data?.mode, difficulty: data?.difficulty, boss: data?.boss };
-    const bossDef = data?.boss ? bossById(data.boss) : null;
+    this.setup = { mode: data?.mode, difficulty: data?.difficulty, boss: data?.boss, territory: data?.territory, raid: data?.raid };
+    // A battle from the city map uses the player's crew, levels and safehouse, and
+    // the gang listed for that territory. A quick battle is always level 1 with every unit.
+    const t = data?.territory ? territoryById(data.territory) : null;
+    const district = t ? districtOf(t) : null;
+    this.territory = t;
+    this.raid = !!t && !!data?.raid;
+    const enemyLevel = district?.enemyLevel ?? 1;
+    const bossId = t ? (t.isBoss && !this.raid ? district!.boss : undefined) : data?.boss;
+    const bossDef = bossId ? atLevel(bossById(bossId), enemyLevel) : null;
     // a boss brings his own gang: it plays on his difficulty but earns his own (lower) income
     this.enemyCfg = bossDef
-      ? { ...DIFFICULTY[bossDef.escort.difficulty], coinsPerSecond: bossDef.escort.income }
-      : DIFFICULTY[data?.difficulty ?? 'normal'];
+      ? { ...DIFFICULTY[bossDef.escort.difficulty], coinsPerSecond: t?.income ?? bossDef.escort.income }
+      : t
+        ? { ...DIFFICULTY[t.difficulty], coinsPerSecond: t.income }
+        : DIFFICULTY[data?.difficulty ?? 'normal'];
+    if (this.raid) this.enemyCfg = { ...DIFFICULTY.normal, startCoins: ECONOMY.raid.startCoins, coinsPerSecond: ECONOMY.raid.coinsPerSecond };
+    const enemyDeck = (t?.enemies ?? BATTLE.deck).map((id) => atLevel(unitById(id), enemyLevel));
+    this.hero = t ? campaign.battleHero : HERO;
+    this.coinRate = t ? campaign.battleCoinRate : BATTLE.coinsPerSecond;
     this.fieldTop = bossDef ? 128 : 90; // make room for the boss bar
     this.mode = data?.mode === 'self' ? 'self' : 'ai';
     this.side = 'player';
@@ -152,7 +173,7 @@ export class BattleScene extends Phaser.Scene {
     this.running = true;
     this.selected = 0;
     this.stats = { deployed: 0, kills: 0, lost: 0 };
-    this.deck = BATTLE.deck.map(unitById);
+    this.deck = t ? campaign.battleDeck : BATTLE.deck.map(unitById);
     this.cooldowns = this.deck.map(() => 0);
     this.enemyCooldowns = this.deck.map(() => 0);
 
@@ -166,13 +187,13 @@ export class BattleScene extends Phaser.Scene {
 
     this.buildHud(width);
     this.buildLanes();
-    this.playerBase = this.buildBase('player', 24 + baseWidth / 2, baseWidth, fieldBottom, this.laneLeft);
-    this.enemyBase = this.buildBase('enemy', width - 24 - baseWidth / 2, baseWidth, fieldBottom, this.laneRight);
+    this.playerBase = this.buildBase('player', 24 + baseWidth / 2, baseWidth, fieldBottom, this.laneLeft, this.raid ? ECONOMY.raid.baseHp : t ? campaign.battleBaseHp : BATTLE.baseHp);
+    this.enemyBase = this.buildBase('enemy', width - 24 - baseWidth / 2, baseWidth, fieldBottom, this.laneRight, district?.hideoutHp ?? BATTLE.baseHp);
     this.buildDeployBar(width, height);
 
     this.ai = new EnemyAI(
       'enemy',
-      this.deck,
+      enemyDeck,
       this.enemyCfg,
       BATTLE.lanes,
       { units: () => this.units, left: this.laneLeft, right: this.laneRight },
@@ -185,7 +206,7 @@ export class BattleScene extends Phaser.Scene {
     const kb = this.input.keyboard;
     if (kb) {
       ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT'].forEach((name, i) => {
-        kb.on(`keydown-${name}`, () => this.selectCard(i));
+        kb.on(`keydown-${name}`, () => i < this.deck.length && this.selectCard(i));
       });
       kb.on('keydown-NINE', () => this.onHeroCard());
       kb.on('keydown-F2', () => this.tuning?.toggle());
@@ -203,6 +224,7 @@ export class BattleScene extends Phaser.Scene {
 
     this.selectCard(0);
     this.refreshHud();
+    if (this.raid) this.announce(`Hold ${t!.name} for ${ECONOMY.raid.seconds} seconds!`);
   }
 
   // ------------------------------------------------------------------ boss
@@ -269,7 +291,7 @@ export class BattleScene extends Phaser.Scene {
       this.sideButtonText = b.list[1] as Phaser.GameObjects.Text;
       this.sideButtonText.setFontSize(18);
     } else {
-      this.add.text(250, 31, `+${BATTLE.coinsPerSecond} per second`, {
+      this.add.text(250, 31, `+${+this.coinRate.toFixed(1)} per second`, {
         fontFamily: FONT,
         fontSize: '16px',
         color: COLORS.textMuted,
@@ -282,15 +304,17 @@ export class BattleScene extends Phaser.Scene {
     this.heatFill = this.add.rectangle(440, 40, 0, 14, 0x3b8bd4).setOrigin(0, 0.5);
 
     if (this.mode === 'ai') {
-      const who = this.setup.boss ? 'Boss fight' : this.enemyCfg.name;
+      const who = this.territory ? this.territory.name : this.setup.boss ? 'Boss fight' : this.enemyCfg.name;
       this.add.text(width / 2 + 40, 62, who, { fontFamily: FONT, fontSize: '12px', color: COLORS.textMuted }).setOrigin(0.5);
     }
     this.timerText = this.add
       .text(width / 2 + 40, 34, '', { fontFamily: FONT, fontSize: '30px', color: COLORS.text })
       .setOrigin(0.5);
 
-    createButton(this, 1100, 40, 'Tune', () => this.tuning?.toggle(), 80, 40);
-    createButton(this, 1195, 40, 'Menu', () => this.scene.start('Menu'), 110, 40);
+    // the tuning panel edits level 1 stats, so it is only offered in quick battles
+    if (!this.territory) createButton(this, 1100, 40, 'Tune', () => this.tuning?.toggle(), 80, 40);
+    // leaving a map battle early changes nothing; a raid stays waiting on the map
+    createButton(this, 1195, 40, this.territory ? 'Map' : 'Menu', () => this.scene.start(this.territory ? 'Map' : 'Menu'), 110, 40);
   }
 
   private laneY(lane: number): number {
@@ -312,12 +336,12 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  private buildBase(side: Side, cx: number, w: number, fieldBottom: number, front: number): Base {
+  private buildBase(side: Side, cx: number, w: number, fieldBottom: number, front: number, maxHp: number): Base {
     const h = fieldBottom - this.fieldTop;
     const cy = this.fieldTop + h / 2;
     const body = this.add.rectangle(cx, cy, w, h, side === 'player' ? COLORS.player : COLORS.enemy);
     this.add
-      .text(cx, cy, side === 'player' ? 'Safehouse' : 'Hideout', {
+      .text(cx, cy, side === 'enemy' ? 'Hideout' : this.raid ? 'Outpost' : 'Safehouse', {
         fontFamily: FONT,
         fontSize: '18px',
         color: COLORS.text,
@@ -329,10 +353,10 @@ export class BattleScene extends Phaser.Scene {
     this.add.rectangle(cx, barY, barW, 12, 0x000000, 0.55);
     const barFill = this.add.rectangle(cx - barW / 2, barY, barW, 12, 0xf1efe8).setOrigin(0, 0.5);
     const hpText = this.add
-      .text(cx, barY + 22, String(BATTLE.baseHp), { fontFamily: FONT, fontSize: '16px', color: COLORS.text })
+      .text(cx, barY + 22, String(maxHp), { fontFamily: FONT, fontSize: '16px', color: COLORS.text })
       .setOrigin(0.5);
 
-    return { side, hp: BATTLE.baseHp, maxHp: BATTLE.baseHp, front, body, barFill, barW, hpText };
+    return { side, hp: maxHp, maxHp, front, body, barFill, barW, hpText };
   }
 
   private buildDeployBar(width: number, height: number) {
@@ -342,7 +366,8 @@ export class BattleScene extends Phaser.Scene {
     const step = UnitCard.W + 6;
     const startX = 24 + UnitCard.W / 2 + 6;
     this.deck.forEach((def, i) => {
-      const card = new UnitCard(this, startX + i * step, barY, def, String(i + 1), () => this.selectCard(i));
+      const level = this.territory ? campaign.levelOf(def.id) : undefined;
+      const card = new UnitCard(this, startX + i * step, barY, def, String(i + 1), () => this.selectCard(i), COLORS.player, level);
       this.cards.push(card);
     });
     // the hero is the last card
@@ -350,7 +375,7 @@ export class BattleScene extends Phaser.Scene {
       this,
       startX + this.deck.length * step,
       barY,
-      HERO,
+      this.hero,
       '9',
       () => this.onHeroCard(),
       0xfac775,
@@ -369,7 +394,7 @@ export class BattleScene extends Phaser.Scene {
     this.hintText.setText(
       this.mode === 'self'
         ? 'DEBUG: you control both sides\nTab switches side · keys 1-8 units, then click a lane'
-        : 'Keys 1-8 units, 9 hero\nPick a card, then click a lane',
+        : `${this.deck.length > 1 ? `Keys 1-${this.deck.length} units` : 'Key 1 unit'}, 9 hero\nPick a card, then click a lane`,
     );
   }
 
@@ -447,7 +472,7 @@ export class BattleScene extends Phaser.Scene {
       return false;
     }
     this.stats.deployed++;
-    this.heroUnit = this.spawnUnit(HERO, 'player', lane);
+    this.heroUnit = this.spawnUnit(this.hero, 'player', lane);
     return true;
   }
 
@@ -496,7 +521,7 @@ export class BattleScene extends Phaser.Scene {
 
   private step(dt: number) {
     this.elapsed += dt;
-    this.coins = Math.min(BATTLE.coinCap, this.coins + BATTLE.coinsPerSecond * dt);
+    this.coins = Math.min(BATTLE.coinCap, this.coins + (this.mode === 'self' ? BATTLE.coinsPerSecond : this.coinRate) * dt);
     this.cooldowns = this.cooldowns.map((c) => Math.max(0, c - dt));
     this.enemyCooldowns = this.enemyCooldowns.map((c) => Math.max(0, c - dt));
     if (this.mode === 'self') this.enemyCoins = Math.min(BATTLE.coinCap, this.enemyCoins + BATTLE.coinsPerSecond * dt);
@@ -1046,7 +1071,7 @@ export class BattleScene extends Phaser.Scene {
   // ----------------------------------------------------------------- end
 
   private get timeLimit(): number {
-    return this.boss ? BATTLE.bossTimeLimitSeconds : BATTLE.timeLimitSeconds;
+    return this.raid ? ECONOMY.raid.seconds : this.boss ? BATTLE.bossTimeLimitSeconds : BATTLE.timeLimitSeconds;
   }
 
   private checkEnd() {
@@ -1055,10 +1080,11 @@ export class BattleScene extends Phaser.Scene {
     if (this.boss?.defeated) return this.endBattle('victory', `${this.boss.def.name} is finished`);
     if (playerDown && enemyDown) return this.endBattle('draw', 'Both bases fell together');
     if (enemyDown) return this.endBattle('victory', 'You destroyed the enemy hideout');
-    if (playerDown) return this.endBattle('defeat', this.boss ? `How to beat him: ${this.boss.def.tip}` : 'Your safehouse was destroyed');
+    if (playerDown) return this.endBattle('defeat', this.lossReason('Your safehouse was destroyed'));
 
     if (this.elapsed >= this.timeLimit) {
-      if (this.boss) return this.endBattle('defeat', `Time's up. How to beat him: ${this.boss.def.tip}`);
+      if (this.raid) return this.endBattle('victory', `You held ${this.territory!.name}`);
+      if (this.boss) return this.endBattle('defeat', this.lossReason("Time's up"));
       const mine = this.playerBase.hp / this.playerBase.maxHp;
       const theirs = this.enemyBase.hp / this.enemyBase.maxHp;
       if (mine > theirs) return this.endBattle('victory', "Time's up, your base is in better shape");
@@ -1067,10 +1093,42 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  /** Quick battle explains how to beat a boss. On the city map the player works it out himself. */
+  private lossReason(plain: string): string {
+    if (this.raid) return `${this.territory!.name} was overrun`;
+    if (!this.boss) return plain;
+    return this.territory ? `${this.boss.def.name} is still standing` : `${plain}. How to beat him: ${this.boss.def.tip}`;
+  }
+
+  /** A map battle: hand the result to the campaign, then show what changed. */
+  private endMapBattle(result: BattleResult, reason: string) {
+    const t = this.territory!;
+    const won = result === 'victory';
+    const out = this.raid
+      ? campaign.finishRaid(won)
+      : campaign.finishAttack(t.id, won, this.elapsed, this.playerBase.hp / this.playerBase.maxHp);
+
+    const lines: string[] = [];
+    if (out.captured) lines.push(`${t.name} is yours: +${districtOf(t).coinsPerMinute} coins per minute`);
+    if (out.lost) lines.push(`You lost ${t.name} and its income. You can take it back`);
+    if (out.loot) lines.push(`Loot: +${out.loot} coins`);
+    if (out.unlocked.length) lines.push(`New unit: ${out.unlocked.map((u) => u.name).join(' and ')}`);
+    if (!won && !this.raid) lines.push('You lose nothing. Try again, or upgrade your units first');
+    if (!this.raid && campaign.raid) lines.push(`${campaign.raid.name} is under attack!`);
+
+    // a raid is decided once; an attack can be tried again unless a raid is now waiting
+    const again = this.raid || campaign.raid ? undefined : () => this.scene.restart(this.setup);
+    showResultPanel(this, result, reason, { time: this.elapsed, ...this.stats }, again, () => this.scene.start('Map'), 'City map', {
+      stars: this.raid ? undefined : out.stars,
+      lines,
+    });
+  }
+
   private endBattle(result: BattleResult, reason: string) {
     this.running = false;
     this.boss?.cleanUp();
     this.refreshHud();
+    if (this.territory) return this.endMapBattle(result, reason);
     showResultPanel(
       this,
       result,
@@ -1117,7 +1175,7 @@ export class BattleScene extends Phaser.Scene {
     } else if (this.heroDownLeft > 0) {
       this.heroCard.refreshHero(`Down ${Math.ceil(this.heroDownLeft)}s`, 'Recovering', false, this.heroDownLeft / HERO.downCooldown);
     } else {
-      this.heroCard.refreshHero('Free', 'HP ' + HERO.hp + ' · Hero', true, 0);
+      this.heroCard.refreshHero('Free', `${this.territory ? `Lv ${campaign.levelOf('hero')} · ` : ''}HP ${this.hero.hp} · Hero`, true, 0);
     }
   }
 }

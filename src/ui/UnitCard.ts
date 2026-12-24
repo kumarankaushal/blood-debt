@@ -32,6 +32,7 @@ export class UnitCard {
     hotkey: string,
     onClick: () => void,
     accent: number = COLORS.player,
+    level?: number, // shown in city map battles only
   ) {
     const { W, H } = UnitCard;
     this.accent = accent;
@@ -44,7 +45,7 @@ export class UnitCard {
       .text(0, -13, `${def.cost} coins`, { fontFamily: FONT, fontSize: '17px', color: COLORS.gold })
       .setOrigin(0.5);
     this.statText = scene.add
-      .text(0, 5, `HP ${def.hp} · ${KIND_LABEL[def.type] ?? def.type}`, {
+      .text(0, 5, level ? `Lv ${level} · HP ${def.hp}` : `HP ${def.hp} · ${KIND_LABEL[def.type] ?? def.type}`, {
         fontFamily: FONT,
         fontSize: '12px',
         color: COLORS.textMuted,

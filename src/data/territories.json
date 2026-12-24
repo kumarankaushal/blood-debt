@@ -1,15 +1,31 @@
 {
   "districts": [
-    { "id": "slums",     "name": "Slums",     "coinsPerMinute": 5,  "boss": "kutty" },
-    { "id": "market",    "name": "Market",    "coinsPerMinute": 10, "boss": "razor" },
-    { "id": "docks",     "name": "Docks",     "coinsPerMinute": 15, "boss": "chain" },
-    { "id": "arms_yard", "name": "Arms yard", "coinsPerMinute": 20, "boss": "major" },
-    { "id": "tower",     "name": "The tower", "coinsPerMinute": 0,  "boss": "varadhan" }
+    {"id": "slums", "name": "Slums", "coinsPerMinute": 5, "boss": "kutty", "loot": 60, "enemyLevel": 1, "hideoutHp": 3000, "area": [24, 366, 272, 256]},
+    {"id": "market", "name": "Market", "coinsPerMinute": 10, "boss": "razor", "loot": 150, "enemyLevel": 1, "hideoutHp": 4000, "area": [304, 366, 272, 256]},
+    {"id": "docks", "name": "Docks", "coinsPerMinute": 15, "boss": "chain", "loot": 300, "enemyLevel": 2, "hideoutHp": 5000, "area": [584, 366, 272, 256]},
+    {"id": "arms_yard", "name": "Arms yard", "coinsPerMinute": 20, "boss": "major", "loot": 500, "enemyLevel": 3, "hideoutHp": 5000, "area": [444, 96, 412, 256]},
+    {"id": "tower", "name": "The tower", "coinsPerMinute": 25, "boss": "varadhan", "loot": 800, "enemyLevel": 4, "hideoutHp": 5000, "area": [24, 96, 412, 256]}
   ],
   "territories": [
-    { "id": "slums_1", "name": "Railway quarters", "district": "slums", "neighbours": ["slums_2"], "isBoss": false },
-    { "id": "slums_2", "name": "Fish lane",        "district": "slums", "neighbours": ["slums_1", "slums_3"], "isBoss": false },
-    { "id": "slums_3", "name": "Old mill",         "district": "slums", "neighbours": ["slums_2", "slums_boss"], "isBoss": false },
-    { "id": "slums_boss", "name": "Kutty's yard",  "district": "slums", "neighbours": ["slums_3", "market_1"], "isBoss": true }
+    {"id": "slums_1", "name": "Railway quarters", "district": "slums", "neighbours": ["slums_2", "slums_3"], "isBoss": false, "x": 92, "y": 556, "difficulty": "easy", "enemies": ["bat"], "start": true, "income": 7},
+    {"id": "slums_2", "name": "Fish lane", "district": "slums", "neighbours": ["slums_1", "slums_boss"], "isBoss": false, "x": 92, "y": 440, "difficulty": "easy", "enemies": ["bat", "pistol"], "income": 9},
+    {"id": "slums_3", "name": "Old mill", "district": "slums", "neighbours": ["slums_1", "slums_boss"], "isBoss": false, "x": 228, "y": 556, "difficulty": "normal", "enemies": ["bat", "machete", "pistol"], "income": 8},
+    {"id": "slums_boss", "name": "Kutty's yard", "district": "slums", "neighbours": ["slums_2", "slums_3", "market_1"], "isBoss": true, "x": 228, "y": 440, "difficulty": "easy", "enemies": ["bat", "machete"], "income": 0.8},
+    {"id": "market_1", "name": "Flower street", "district": "market", "neighbours": ["slums_boss", "market_2", "market_3"], "isBoss": false, "x": 372, "y": 440, "difficulty": "normal", "enemies": ["bat", "machete", "pistol"], "income": 10},
+    {"id": "market_2", "name": "Spice row", "district": "market", "neighbours": ["market_1", "market_boss"], "isBoss": false, "x": 372, "y": 556, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute"], "income": 10},
+    {"id": "market_3", "name": "Gold bazaar", "district": "market", "neighbours": ["market_1", "market_boss"], "isBoss": false, "x": 508, "y": 440, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute"], "income": 11},
+    {"id": "market_boss", "name": "Razor's den", "district": "market", "neighbours": ["market_2", "market_3", "docks_1"], "isBoss": true, "x": 508, "y": 556, "difficulty": "easy", "enemies": ["bat", "machete", "pistol", "brute"], "income": 3},
+    {"id": "docks_1", "name": "Container park", "district": "docks", "neighbours": ["market_boss", "docks_2", "docks_3"], "isBoss": false, "x": 652, "y": 556, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute", "molotov"], "income": 9},
+    {"id": "docks_2", "name": "Ice factory", "district": "docks", "neighbours": ["docks_1", "docks_boss"], "isBoss": false, "x": 652, "y": 440, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner"], "income": 9.5},
+    {"id": "docks_3", "name": "Customs gate", "district": "docks", "neighbours": ["docks_1", "docks_boss"], "isBoss": false, "x": 788, "y": 556, "difficulty": "hard", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner"], "income": 10},
+    {"id": "docks_boss", "name": "Chain's pier", "district": "docks", "neighbours": ["docks_2", "docks_3", "arms_1"], "isBoss": true, "x": 788, "y": 440, "difficulty": "easy", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner"], "income": 1.0},
+    {"id": "arms_1", "name": "Truck depot", "district": "arms_yard", "neighbours": ["docks_boss", "arms_2", "arms_3"], "isBoss": false, "x": 788, "y": 286, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "car"], "income": 9.5},
+    {"id": "arms_2", "name": "Scrap foundry", "district": "arms_yard", "neighbours": ["arms_1", "arms_boss"], "isBoss": false, "x": 660, "y": 166, "difficulty": "hard", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 10.5},
+    {"id": "arms_3", "name": "Shell warehouse", "district": "arms_yard", "neighbours": ["arms_1", "arms_boss"], "isBoss": false, "x": 640, "y": 286, "difficulty": "hard", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 11},
+    {"id": "arms_boss", "name": "Major's bunker", "district": "arms_yard", "neighbours": ["arms_2", "arms_3", "tower_1"], "isBoss": true, "x": 510, "y": 226, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 1.6},
+    {"id": "tower_1", "name": "Glass plaza", "district": "tower", "neighbours": ["arms_boss", "tower_2", "tower_3"], "isBoss": false, "x": 366, "y": 226, "difficulty": "hard", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 11},
+    {"id": "tower_2", "name": "Casino strip", "district": "tower", "neighbours": ["tower_1", "tower_boss"], "isBoss": false, "x": 236, "y": 166, "difficulty": "hard", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 11.5},
+    {"id": "tower_3", "name": "Parking deck", "district": "tower", "neighbours": ["tower_1", "tower_boss"], "isBoss": false, "x": 236, "y": 286, "difficulty": "hard", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 12},
+    {"id": "tower_boss", "name": "The penthouse", "district": "tower", "neighbours": ["tower_2", "tower_3"], "isBoss": true, "x": 100, "y": 226, "difficulty": "normal", "enemies": ["bat", "machete", "pistol", "brute", "molotov", "gunner", "rocket", "car"], "income": 0.8}
   ]
 }

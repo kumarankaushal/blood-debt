@@ -10,7 +10,7 @@ const BLURB: Record<DifficultyId, string> = {
 };
 
 // Choose who to fight: a normal gang on one of 3 difficulty levels, or a boss.
-// In Phase 4 the city map takes over this job; this stays as "quick battle".
+// The real game is on the city map; this stays as "quick battle", always at level 1 with every unit.
 export class OpponentScene extends Phaser.Scene {
   constructor() {
     super('Opponent');

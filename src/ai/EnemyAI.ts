@@ -205,7 +205,9 @@ export class EnemyAI {
       .filter((p): p is UnitDef[] => p.every(Boolean))
       .map((p) => ({ p, cost: p.reduce((s, d) => s + d.cost, 0) }))
       .filter((x) => x.cost <= this.cfg.pushBudget);
-    return plans.length ? this.random(plans).p : [this.deck[0]];
+    if (plans.length) return this.random(plans).p;
+    // a small gang (early city map) knows none of the combos: send three of anything it has
+    return [0, 1, 2].map(() => this.random(this.deck));
   }
 
   /** The lane where the opponent has the least, helped along by units we already have there. */

@@ -11,16 +11,18 @@ export function createButton(
   onClick: () => void,
   width = 260,
   height = 56,
+  options: { enabled?: boolean; fontSize?: number; accent?: number } = {},
 ): Phaser.GameObjects.Container {
   const bg = scene.add
     .rectangle(0, 0, width, height, COLORS.panel)
-    .setStrokeStyle(2, COLORS.player);
+    .setStrokeStyle(2, options.accent ?? COLORS.player);
   const text = scene.add
-    .text(0, 0, label, { fontFamily: FONT, fontSize: '22px', color: COLORS.text })
+    .text(0, 0, label, { fontFamily: FONT, fontSize: `${options.fontSize ?? 22}px`, color: COLORS.text })
     .setOrigin(0.5);
 
   const button = scene.add.container(x, y, [bg, text]);
   button.setSize(width, height);
+  if (options.enabled === false) return button.setAlpha(0.45); // drawn dimmed, does nothing
   button.setInteractive({ useHandCursor: true });
   button.on('pointerover', () => bg.setFillStyle(COLORS.lane));
   button.on('pointerout', () => bg.setFillStyle(COLORS.panel));
