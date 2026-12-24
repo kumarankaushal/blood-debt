@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { COLORS, FONT } from '../config';
-import { BATTLE, HERO, UnitDef, unitById } from '../data';
-import { EnemySpawner } from '../ai/EnemySpawner';
+import { BATTLE, BossDef, DIFFICULTY, DifficultyDef, DifficultyId, HERO, UnitDef, bossById, unitById } from '../data';
+import { EnemyAI } from '../ai/EnemyAI';
+import { BossFight } from '../ai/BossFight';
 import { Unit, Side } from '../units/Unit';
 import { createButton } from '../ui/Button';
 import { UnitCard } from '../ui/UnitCard';
@@ -55,6 +56,13 @@ interface Van {
   view?: Phaser.GameObjects.Container;
 }
 
+/** What the menu passes in: who you fight. */
+export interface BattleSetup {
+  mode?: 'ai' | 'self';
+  difficulty?: DifficultyId;
+  boss?: string;
+}
+
 type Action = { unit: Unit } | { base: Base } | { wait: true };
 
 export class BattleScene extends Phaser.Scene {
@@ -72,7 +80,12 @@ export class BattleScene extends Phaser.Scene {
   private van: Van | null = null;
   private playerBase!: Base;
   private enemyBase!: Base;
-  private spawner!: EnemySpawner;
+  private ai!: EnemyAI;
+  private setup: BattleSetup = {};
+  private enemyCfg!: DifficultyDef;
+  private boss: BossFight | null = null;
+  private banner?: Phaser.GameObjects.Text;
+  private bossBar?: { fill: Phaser.GameObjects.Rectangle; w: number; title: Phaser.GameObjects.Text; status: Phaser.GameObjects.Text };
   private tuning?: TuningPanel;
 
   private attackerCount = new Map<Unit, number>(); // how many melee units are fighting each unit right now
@@ -111,7 +124,14 @@ export class BattleScene extends Phaser.Scene {
     super('Battle');
   }
 
-  create(data?: { mode?: string }) {
+  create(data?: BattleSetup) {
+    this.setup = { mode: data?.mode, difficulty: data?.difficulty, boss: data?.boss };
+    const bossDef = data?.boss ? bossById(data.boss) : null;
+    // a boss brings his own gang: it plays on his difficulty but earns his own (lower) income
+    this.enemyCfg = bossDef
+      ? { ...DIFFICULTY[bossDef.escort.difficulty], coinsPerSecond: bossDef.escort.income }
+      : DIFFICULTY[data?.difficulty ?? 'normal'];
+    this.fieldTop = bossDef ? 128 : 90; // make room for the boss bar
     this.mode = data?.mode === 'self' ? 'self' : 'ai';
     this.side = 'player';
     this.numberPool = [];
@@ -150,9 +170,16 @@ export class BattleScene extends Phaser.Scene {
     this.enemyBase = this.buildBase('enemy', width - 24 - baseWidth / 2, baseWidth, fieldBottom, this.laneRight);
     this.buildDeployBar(width, height);
 
-    this.spawner = new EnemySpawner(this.deck, BATTLE.enemy, BATTLE.lanes, (def, lane) =>
-      this.spawnUnit(def, 'enemy', lane),
+    this.ai = new EnemyAI(
+      'enemy',
+      this.deck,
+      this.enemyCfg,
+      BATTLE.lanes,
+      { units: () => this.units, left: this.laneLeft, right: this.laneRight },
+      (def, lane) => this.spawnUnit(def, 'enemy', lane),
     );
+    this.bossBar = undefined;
+    this.boss = bossDef ? this.createBoss(bossDef, width) : null;
 
     // keys 1-8 pick a unit card, 9 the hero, F2 the tuning panel
     const kb = this.input.keyboard;
@@ -166,7 +193,7 @@ export class BattleScene extends Phaser.Scene {
     }
     const wasVisible = this.tuning?.visible ?? false;
     this.tuning?.destroy();
-    this.tuning = new TuningPanel();
+    this.tuning = new TuningPanel(this.enemyCfg);
     if (wasVisible) this.tuning.toggle();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       kb?.removeAllListeners();
@@ -176,6 +203,59 @@ export class BattleScene extends Phaser.Scene {
 
     this.selectCard(0);
     this.refreshHud();
+  }
+
+  // ------------------------------------------------------------------ boss
+
+  private createBoss(def: BossDef, width: number): BossFight {
+    // bar between the HUD and the field: name, health, next ability
+    const y = 100;
+    const w = 440;
+    this.add.rectangle(width / 2, y, width - 24, 44, COLORS.panel);
+    const title = this.add.text(32, y, '', { fontFamily: FONT, fontSize: '18px', color: COLORS.gold }).setOrigin(0, 0.5);
+    this.add.rectangle(width / 2 + 60, y, w, 18, 0x000000, 0.6);
+    const fill = this.add.rectangle(width / 2 + 60 - w / 2, y, w, 18, 0xe24b4a).setOrigin(0, 0.5);
+    const status = this.add.text(width - 32, y, '', { fontFamily: FONT, fontSize: '18px', color: COLORS.text }).setOrigin(1, 0.5);
+    this.bossBar = { fill, w, title, status };
+
+    return new BossFight(def, {
+      scene: this,
+      lanes: BATTLE.lanes,
+      laneLeft: this.laneLeft,
+      laneRight: this.laneRight,
+      laneHeight: this.laneHeight,
+      laneY: (lane) => this.laneY(lane),
+      units: () => this.units,
+      spawn: (d, lane, x) => {
+        const u = this.spawnUnit(d, 'enemy', lane);
+        if (x !== undefined) {
+          u.x = x;
+          u.syncView();
+        }
+        return u;
+      },
+      hurt: (target, amount, kind, dir) => this.dealDamage(target, amount, kind, dir),
+      stun: (target, seconds) => {
+        target.stunUntil = this.elapsed + seconds;
+        target.engaged = null;
+      },
+      tracer: (x1, y1, x2, y2, color) => this.tracer(x1, y1, x2, y2, color),
+      explode: (x, y2, r) => this.explode(x, y2, r),
+      announce: (text, color) => this.announce(text, color),
+    });
+  }
+
+  /** Big message over the field. */
+  private announce(message: string, color = '#ffffff') {
+    if (this.banner?.active) this.banner.destroy(); // one message at a time
+    const t = this.add
+      .text((this.laneLeft + this.laneRight) / 2, this.fieldTop + 40, message, {
+        fontFamily: FONT, fontSize: '30px', fontStyle: 'bold', color, stroke: '#000000', strokeThickness: 6,
+      })
+      .setOrigin(0.5)
+      .setDepth(1600);
+    this.banner = t;
+    this.tweens.add({ targets: t, alpha: 0, delay: 2000, duration: 500, onComplete: () => t.destroy() });
   }
 
   // ---------------------------------------------------------------- layout
@@ -201,8 +281,12 @@ export class BattleScene extends Phaser.Scene {
     this.add.rectangle(440 + this.heatBarW / 2, 40, this.heatBarW, 14, 0x000000, 0.6);
     this.heatFill = this.add.rectangle(440, 40, 0, 14, 0x3b8bd4).setOrigin(0, 0.5);
 
+    if (this.mode === 'ai') {
+      const who = this.setup.boss ? 'Boss fight' : this.enemyCfg.name;
+      this.add.text(width / 2 + 40, 62, who, { fontFamily: FONT, fontSize: '12px', color: COLORS.textMuted }).setOrigin(0.5);
+    }
     this.timerText = this.add
-      .text(width / 2 + 40, 40, '', { fontFamily: FONT, fontSize: '30px', color: COLORS.text })
+      .text(width / 2 + 40, 34, '', { fontFamily: FONT, fontSize: '30px', color: COLORS.text })
       .setOrigin(0.5);
 
     createButton(this, 1100, 40, 'Tune', () => this.tuning?.toggle(), 80, 40);
@@ -419,7 +503,8 @@ export class BattleScene extends Phaser.Scene {
     this.heroDownLeft = Math.max(0, this.heroDownLeft - dt);
     this.rallyCd = Math.max(0, this.rallyCd - dt);
 
-    if (this.mode === 'ai') this.spawner.update(dt);
+    if (this.mode === 'ai') this.ai.update(dt);
+    this.boss?.update(dt);
 
     // who is being fought by how many melee units (limits crowding around one target)
     this.attackerCount.clear();
@@ -450,7 +535,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private attackEvery(unit: Unit): number {
-    return unit.def.attackEvery * (this.elapsed < unit.rallyUntil ? HERO.rally.attackSpeedMult : 1);
+    return unit.def.attackEvery * unit.attackMult * (this.elapsed < unit.rallyUntil ? HERO.rally.attackSpeedMult : 1);
   }
 
   private enemyBaseOf(unit: Unit): Base {
@@ -464,6 +549,7 @@ export class BattleScene extends Phaser.Scene {
 
   private updateUnit(unit: Unit, dt: number) {
     unit.cooldown = Math.max(0, unit.cooldown - dt);
+    if (unit.def.structure || this.elapsed < unit.stunUntil) return;
 
     // the getaway car just drives and rams; it never stops to fight
     if (unit.def.type === 'charge') return this.updateCharge(unit, dt);
@@ -481,8 +567,8 @@ export class BattleScene extends Phaser.Scene {
     // nothing in reach: keep walking, unless a friend is right in front.
     // Then wait a moment: the spacing pass slides one of us aside, and if the
     // lane is full we simply queue up behind them.
-    if (this.blockedByFriend(unit)) return;
-    unit.x += unit.dir * unit.def.speed * BATTLE.moveScale * dt;
+    if (!unit.def.boss && this.blockedByFriend(unit)) return; // a boss walks through his own crowd
+    unit.x += unit.dir * unit.def.speed * unit.speedMult * BATTLE.moveScale * dt;
     unit.syncView();
   }
 
@@ -503,7 +589,7 @@ export class BattleScene extends Phaser.Scene {
       const reach = this.enemiesInReach(unit);
       for (const c of reach) {
         const n = this.attackerCount.get(c) ?? 0;
-        if (unit.engaged === c || n < BATTLE.meleeFrontage) {
+        if (unit.engaged === c || n < BATTLE.meleeFrontage * (c.def.boss ? 2 : 1)) {
           if (unit.engaged !== c) {
             unit.engaged = c;
             this.attackerCount.set(c, n + 1);
@@ -624,8 +710,15 @@ export class BattleScene extends Phaser.Scene {
       }
       default: {
         // melee
-        if ('unit' in action) this.dealDamage(action.unit, def.damage, 'melee', unit.dir, def);
-        else this.damageBase(action.base, def.damage, 'melee', unit.dir, y);
+        if ('unit' in action) {
+          this.dealDamage(action.unit, def.damage, 'melee', unit.dir, def);
+          if (def.cleave) {
+            // bosses swing wide: everyone else in reach is hit too
+            for (const other of this.enemiesInReach(unit)) {
+              if (other !== action.unit) this.dealDamage(other, def.damage * def.cleave, 'melee', unit.dir, def);
+            }
+          }
+        } else this.damageBase(action.base, def.damage, 'melee', unit.dir, y);
       }
     }
   }
@@ -696,8 +789,8 @@ export class BattleScene extends Phaser.Scene {
 
   /**
    * Burning: every half second a burning unit takes fire damage, and every
-   * unit of EITHER side standing close to it in the same lane catches fire for
-   * a shorter time. Fire that was caught from a neighbour does not spread again,
+   * teammate standing close to it in the same lane catches fire for a
+   * shorter time. Fire that was caught from a neighbour does not spread again,
    * so one bottle cannot burn down a whole lane.
    */
   private updateBurning(dt: number) {
@@ -760,7 +853,9 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
-  private damageBase(base: Base, amount: number, kind: DamageKind, dir: number, y: number) {
+  private damageBase(base: Base, damage: number, kind: DamageKind, dir: number, y: number) {
+    // the hideout is well guarded while its boss is alive, so going around him is slow
+    const amount = base.side === 'enemy' && this.boss && !this.boss.defeated ? damage * BATTLE.guardedBase : damage;
     this.hitEffect(base.front - dir * 6, y, amount, kind, dir);
     this.addHeat(amount);
     base.hp = Math.max(0, base.hp - amount);
@@ -950,14 +1045,20 @@ export class BattleScene extends Phaser.Scene {
 
   // ----------------------------------------------------------------- end
 
+  private get timeLimit(): number {
+    return this.boss ? BATTLE.bossTimeLimitSeconds : BATTLE.timeLimitSeconds;
+  }
+
   private checkEnd() {
     const playerDown = this.playerBase.hp <= 0;
     const enemyDown = this.enemyBase.hp <= 0;
+    if (this.boss?.defeated) return this.endBattle('victory', `${this.boss.def.name} is finished`);
     if (playerDown && enemyDown) return this.endBattle('draw', 'Both bases fell together');
     if (enemyDown) return this.endBattle('victory', 'You destroyed the enemy hideout');
-    if (playerDown) return this.endBattle('defeat', 'Your safehouse was destroyed');
+    if (playerDown) return this.endBattle('defeat', this.boss ? `Tip: ${this.boss.def.tip}` : 'Your safehouse was destroyed');
 
-    if (this.elapsed >= BATTLE.timeLimitSeconds) {
+    if (this.elapsed >= this.timeLimit) {
+      if (this.boss) return this.endBattle('defeat', `Time's up. Tip: ${this.boss.def.tip}`);
       const mine = this.playerBase.hp / this.playerBase.maxHp;
       const theirs = this.enemyBase.hp / this.enemyBase.maxHp;
       if (mine > theirs) return this.endBattle('victory', "Time's up, your base is in better shape");
@@ -968,14 +1069,16 @@ export class BattleScene extends Phaser.Scene {
 
   private endBattle(result: BattleResult, reason: string) {
     this.running = false;
+    this.boss?.cleanUp();
     this.refreshHud();
     showResultPanel(
       this,
       result,
       reason,
       { time: this.elapsed, ...this.stats },
-      () => this.scene.restart({ mode: this.mode }),
-      () => this.scene.start('Menu'),
+      () => this.scene.restart(this.setup),
+      () => this.scene.start(this.mode === 'ai' ? 'Opponent' : 'Menu'),
+      this.mode === 'ai' ? 'Opponents' : 'Menu',
     );
   }
 
@@ -990,12 +1093,19 @@ export class BattleScene extends Phaser.Scene {
     this.coinText.setText(`Coins ${whole}${full ? ' (full)' : ''}`);
     this.coinText.setColor(full ? '#f09595' : mine ? COLORS.gold : '#f0997b');
 
-    const left = BATTLE.timeLimitSeconds - this.elapsed;
+    const left = this.timeLimit - this.elapsed;
     this.timerText.setText(formatTime(left));
     this.timerText.setColor(left <= 30 ? '#f09595' : COLORS.text);
 
     this.heatFill.setSize((this.heatBarW * Math.min(100, this.heat)) / 100, 14);
     this.heatFill.setFillStyle(this.van ? 0xe24b4a : this.heat > 75 ? 0xef9f27 : 0x3b8bd4);
+
+    if (this.boss && this.bossBar) {
+      this.bossBar.fill.setSize(this.bossBar.w * this.boss.healthLeft, 18);
+      this.bossBar.title.setText(this.boss.title);
+      this.bossBar.status.setText(this.boss.statusText);
+    }
+    if (this.tuning?.visible) this.tuning.setStatus(this.mode === 'ai' ? `${this.ai.status} · ${Math.floor(this.ai.coins)} coins` : 'off (you control both sides)');
 
     for (let i = 0; i < this.cards.length; i++) this.cards[i].refresh(coins, cds[i]);
 

@@ -1,0 +1,5 @@
+{
+  "easy":   { "name": "Easy",   "startCoins": 100, "coinsPerSecond": 5.5, "coinCap": 1000, "spawnMin": 2.4, "spawnMax": 3.6, "skill": 0.35, "defendAt": 120, "pushBudget": 260, "trickleEvery": 9 },
+  "normal": { "name": "Normal", "startCoins": 150, "coinsPerSecond": 7,   "coinCap": 1000, "spawnMin": 1.3, "spawnMax": 2.2, "skill": 0.75, "defendAt": 70,  "pushBudget": 480, "trickleEvery": 11 },
+  "hard":   { "name": "Hard",   "startCoins": 150, "coinsPerSecond": 8,   "coinCap": 1000, "spawnMin": 0.7, "spawnMax": 1.2, "skill": 1.0,  "defendAt": 40,  "pushBudget": 700, "trickleEvery": 12 }
+}

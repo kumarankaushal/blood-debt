@@ -6,6 +6,7 @@ import bossesJson from './bosses.json';
 import territoriesJson from './territories.json';
 import battleJson from './battle.json';
 import heroJson from './hero.json';
+import difficultyJson from './difficulty.json';
 
 export type UnitType = 'melee' | 'ranged' | 'fire' | 'splash' | 'charge';
 
@@ -36,6 +37,9 @@ export interface UnitDef {
   spreadRadius?: number;  // how close a unit must stand to a burning one to catch fire
   rangedResist?: number;  // multiplier on damage taken from ranged attackers (brute shield)
   ramCost?: number;       // HP the car loses for each unit it rams
+  cleave?: number;        // melee hits also strike everyone else in reach for this share of damage (bosses)
+  boss?: boolean;         // big, can't be blocked by friends, more units can surround him
+  structure?: boolean;    // never moves or attacks by itself (the sniper nest)
 }
 
 export interface HeroDef extends UnitDef {
@@ -50,14 +54,19 @@ export interface HeatConfig {
   vanSpeed: number;  // pixels per second
 }
 
-export interface BossDef {
-  id: string;
-  name: string;
+// A boss is a unit with extra rules. Everything a unit has (hp, damage, range...)
+// works the same way; 'skill' holds the numbers for his special ability.
+export type BossAbility = 'rage' | 'knife_volley' | 'chain_pull' | 'mortar' | 'three_stage';
+
+export interface BossDef extends UnitDef {
   chapter: number;
   district: string;
-  hp: number;
-  ability: string;
-  abilityText: string;
+  ability: BossAbility;
+  abilityText: string; // what he does, shown before the fight
+  tip: string;         // how to beat him, shown after a defeat
+  arriveAt: number;    // seconds into the battle before he walks in
+  escort: { difficulty: DifficultyId; income: number }; // how his gang plays and earns
+  skill: Record<string, number>;
 }
 
 export interface District {
@@ -84,6 +93,17 @@ export interface EnemyConfig {
   spawnMax: number; // seconds between deploys, upper bound
 }
 
+// A difficulty level is only numbers: how much the enemy earns and how well it plays.
+export type DifficultyId = 'easy' | 'normal' | 'hard';
+
+export interface DifficultyDef extends EnemyConfig {
+  name: string;
+  skill: number;        // 0 to 1: how often it makes the right choice instead of a random one
+  defendAt: number;     // how much danger a lane needs before it reacts (lower = reacts sooner)
+  pushBudget: number;   // most coins it saves up for one big push
+  trickleEvery: number; // while saving, send one cheap unit this often so the street is never empty
+}
+
 export interface BattleConfig {
   lanes: number;
   startCoins: number;
@@ -92,15 +112,17 @@ export interface BattleConfig {
   coinCap: number;
   baseHp: number;
   timeLimitSeconds: number;
+  bossTimeLimitSeconds: number;
+  guardedBase: number; // share of damage the hideout takes while its boss is alive
   deck: string[]; // unit ids on the cards in a quick battle (Phase 4 replaces this with the player's crew)
-  enemy: EnemyConfig;
   heat: HeatConfig;
   counter: { strong: number; weak: number }; // damage multipliers for strongVs / weakVs
   meleeFrontage: number; // how many melee units can attack one target at once; the rest wait behind
 }
 
 export const UNITS = unitsJson as UnitDef[];
-export const BOSSES = bossesJson as BossDef[];
+export const BOSSES = bossesJson as unknown as BossDef[];
+export const DIFFICULTY = difficultyJson as Record<DifficultyId, DifficultyDef>;
 export const DISTRICTS = territoriesJson.districts as District[];
 export const TERRITORIES = territoriesJson.territories as Territory[];
 export const BATTLE = battleJson as BattleConfig;
@@ -110,4 +132,10 @@ export const unitById = (id: string): UnitDef => {
   const u = UNITS.find((x) => x.id === id);
   if (!u) throw new Error(`Unknown unit id: ${id}`);
   return u;
+};
+
+export const bossById = (id: string): BossDef => {
+  const b = BOSSES.find((x) => x.id === id);
+  if (!b) throw new Error(`Unknown boss id: ${id}`);
+  return b;
 };

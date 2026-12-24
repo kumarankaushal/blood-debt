@@ -23,6 +23,13 @@ const LOOKS: Record<string, Look> = {
   rocket: { w: 28, h: 36, label: 'K' },
   car: { w: 56, h: 28, label: 'C' },
   hero: { w: 32, h: 42, label: 'H' },
+  guard: { w: 34, h: 44, label: 'BG' },
+  nest: { w: 60, h: 64, label: 'NEST' },
+  kutty: { w: 52, h: 62, label: 'KU' },
+  razor: { w: 42, h: 60, label: 'RZ' },
+  chain: { w: 56, h: 64, label: 'CH' },
+  major: { w: 50, h: 62, label: 'MJ' },
+  varadhan: { w: 54, h: 68, label: 'DON' },
 };
 
 const HP_GREEN = 0x5dcaa5;
@@ -32,7 +39,7 @@ const HP_RED = 0xe24b4a;
 export class Unit {
   readonly def: UnitDef;
   readonly side: Side;
-  readonly lane: number;
+  lane: number; // only Chain Selvam's hook ever changes this
   x: number; // position along the lane; y is only for looks
   hp: number;
   readonly maxHp: number;
@@ -43,6 +50,9 @@ export class Unit {
   burnTick = 0;
   burnFromSpread = false; // a spread fire is shorter and does not pass on to others
   burnSource: UnitDef | null = null;
+  stunUntil = 0; // battle time until which this unit can't move or attack
+  attackMult = 1; // multiplies the time between attacks (a raging boss: 0.5)
+  speedMult = 1;
   engaged: Unit | null = null; // the enemy this melee unit is currently fighting
   rallyUntil = 0; // game time until which the hero's rally buff lasts
   readonly rammed = new Set<Unit>(); // units a charging car has already hit
@@ -65,7 +75,7 @@ export class Unit {
     this.hp = def.hp;
     this.maxHp = def.hp;
     this.look = LOOKS[def.id] ?? { w: 22, h: 30, label: def.name.charAt(0) };
-    this.baseStroke = def.id === 'hero' ? 0xfac775 : 0xf1efe8;
+    this.baseStroke = def.id === 'hero' || def.boss ? 0xfac775 : 0xf1efe8;
 
     const { w, h, label } = this.look;
     const dir = this.dir;
@@ -73,7 +83,7 @@ export class Unit {
 
     this.body = scene.add
       .rectangle(0, 0, w, h, side === 'player' ? COLORS.player : COLORS.enemy)
-      .setStrokeStyle(def.id === 'hero' ? 3 : 2, this.baseStroke);
+      .setStrokeStyle(this.baseStroke === 0xfac775 ? 3 : 2, this.baseStroke);
     const letter = scene.add
       .text(0, 0, label, { fontFamily: FONT, fontSize: '16px', color: '#ffffff' })
       .setOrigin(0.5);
@@ -120,6 +130,11 @@ export class Unit {
     if (on === this.rallied) return;
     this.rallied = on;
     this.body.setStrokeStyle(on ? 4 : this.baseStroke === 0xfac775 ? 3 : 2, on ? 0xfac775 : this.baseStroke);
+  }
+
+  /** Kutty's rage: bright red body. */
+  setEnraged() {
+    this.body.setFillStyle(0xff3b30);
   }
 
   /** Orange flame and outline while burning. */

@@ -15,13 +15,6 @@
     "rocket",
     "car"
   ],
-  "enemy": {
-    "startCoins": 150,
-    "coinsPerSecond": 7,
-    "coinCap": 1000,
-    "spawnMin": 2.2,
-    "spawnMax": 3.8
-  },
   "heat": {
     "perDamage": 0.02,
     "warning": 1.5,
@@ -33,5 +26,7 @@
     "weak": 0.6
   },
   "meleeFrontage": 3,
-  "moveScale": 0.7
+  "moveScale": 0.7,
+  "bossTimeLimitSeconds": 300,
+  "guardedBase": 0.2
 }

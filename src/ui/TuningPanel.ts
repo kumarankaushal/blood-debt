@@ -1,4 +1,4 @@
-import { BATTLE, HERO, UNITS } from '../data';
+import { BATTLE, BOSSES, DIFFICULTY, DifficultyDef, HERO, UNITS } from '../data';
 
 // A small HTML panel for balancing while you play. Pick a unit, change a
 // number, and the change applies immediately to units deployed from then on.
@@ -36,14 +36,21 @@ const UNIT_FIELDS: [string, string][] = [
 const BATTLE_FIELDS: [string, string][] = [
   ['coinsPerSecond', 'Your coins per second'],
   ['moveScale', 'Walking speed scale'],
-  ['enemy.coinsPerSecond', 'Enemy coins per second'],
-  ['enemy.spawnMin', 'Enemy deploy gap min (s)'],
-  ['enemy.spawnMax', 'Enemy deploy gap max (s)'],
   ['heat.perDamage', 'Heat per damage'],
   ['heat.vanDamage', 'Police van damage'],
   ['meleeFrontage', 'Melee attackers per target'],
   ['counter.strong', 'Counter hit multiplier'],
   ['counter.weak', 'Weak hit multiplier'],
+];
+
+const ENEMY_FIELDS: [string, string][] = [
+  ['coinsPerSecond', 'Enemy coins per second'],
+  ['spawnMin', 'Thinking time min (s)'],
+  ['spawnMax', 'Thinking time max (s)'],
+  ['skill', 'Skill (0 to 1)'],
+  ['defendAt', 'Reacts at danger'],
+  ['pushBudget', 'Saves up to (push)'],
+  ['trickleEvery', 'Cheap unit every (s)'],
 ];
 
 function getPath(o: Obj, path: string): unknown {
@@ -63,7 +70,10 @@ export class TuningPanel {
   private selectedId = UNITS[0].id;
   visible = false;
 
-  constructor() {
+  private readonly status = document.createElement('div');
+
+  constructor(private readonly enemy: DifficultyDef) {
+    Object.assign(this.status.style, { color: '#f0997b', marginBottom: '8px' });
     this.root = document.createElement('div');
     Object.assign(this.root.style, {
       position: 'fixed',
@@ -96,12 +106,18 @@ export class TuningPanel {
     this.root.style.display = this.visible ? 'block' : 'none';
   }
 
+  /** What the enemy AI is doing right now. */
+  setStatus(text: string) {
+    const line = `Enemy AI: ${text}`;
+    if (this.status.textContent !== line) this.status.textContent = line;
+  }
+
   destroy() {
     this.root.remove();
   }
 
   private currentDef(): Obj {
-    return (this.selectedId === 'hero' ? HERO : UNITS.find((u) => u.id === this.selectedId)) as unknown as Obj;
+    return [...UNITS, HERO, ...BOSSES].find((u) => u.id === this.selectedId) as unknown as Obj;
   }
 
   private render() {
@@ -115,9 +131,11 @@ export class TuningPanel {
       }),
     );
 
+    this.body.appendChild(this.status);
+
     const select = document.createElement('select');
     Object.assign(select.style, { width: '100%', marginBottom: '8px' });
-    for (const u of [...UNITS, HERO]) {
+    for (const u of [...UNITS, HERO, ...BOSSES]) {
       const opt = document.createElement('option');
       opt.value = u.id;
       opt.textContent = u.name;
@@ -136,6 +154,21 @@ export class TuningPanel {
       if (typeof value === 'number') this.body.appendChild(this.row(label, value, (v) => setPath(def, key, v)));
     }
 
+    // a boss also has numbers for his special ability
+    const skill = def.skill;
+    if (skill && typeof skill === 'object') {
+      for (const [key, value] of Object.entries(skill as Record<string, number>)) {
+        this.body.appendChild(this.row(`Ability: ${key}`, value, (v) => ((skill as Record<string, number>)[key] = v)));
+      }
+    }
+
+    this.body.appendChild(this.el('div', `Enemy (${this.enemy.name})`, { fontWeight: 'bold', margin: '10px 0 4px', color: '#fac775' }));
+    for (const [key, label] of ENEMY_FIELDS) {
+      const value = getPath(this.enemy as unknown as Obj, key);
+      if (typeof value === 'number')
+        this.body.appendChild(this.row(label, value, (v) => setPath(this.enemy as unknown as Obj, key, v)));
+    }
+
     this.body.appendChild(this.el('div', 'Battle', { fontWeight: 'bold', margin: '10px 0 4px', color: '#fac775' }));
     for (const [key, label] of BATTLE_FIELDS) {
       const value = getPath(BATTLE as unknown as Obj, key);
@@ -146,6 +179,9 @@ export class TuningPanel {
     const buttons = this.el('div', '', { marginTop: '10px', display: 'flex', gap: '6px', flexWrap: 'wrap' });
     buttons.appendChild(this.button('Copy units.json', () => this.copy(UNITS)));
     buttons.appendChild(this.button('Copy hero.json', () => this.copy(HERO)));
+    buttons.appendChild(this.button('Copy battle.json', () => this.copy(BATTLE)));
+    buttons.appendChild(this.button('Copy difficulty.json', () => this.copy(DIFFICULTY)));
+    buttons.appendChild(this.button('Copy bosses.json', () => this.copy(BOSSES)));
     this.body.appendChild(buttons);
   }
 

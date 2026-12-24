@@ -27,6 +27,7 @@ export function showResultPanel(
   stats: ResultStats,
   onRetry: () => void,
   onMenu: () => void,
+  menuLabel = 'Menu',
 ) {
   const { width, height } = scene.scale;
   const cx = width / 2;
@@ -38,7 +39,7 @@ export function showResultPanel(
   const { text, color } = TITLES[result];
   scene.add.text(cx, cy - 135, text, { fontFamily: FONT, fontSize: '56px', color }).setOrigin(0.5).setDepth(2002);
   scene.add
-    .text(cx, cy - 85, reason, { fontFamily: FONT, fontSize: '20px', color: COLORS.textMuted })
+    .text(cx, cy - 85, reason, { fontFamily: FONT, fontSize: reason.length > 50 ? '16px' : '20px', color: COLORS.textMuted, align: 'center', wordWrap: { width: 510 } })
     .setOrigin(0.5)
     .setDepth(2002);
 
@@ -49,7 +50,7 @@ export function showResultPanel(
     `Units lost  ${stats.lost}`,
   ];
   scene.add
-    .text(cx, cy + 15, lines.join('\n'), {
+    .text(cx, cy + 22, lines.join('\n'), {
       fontFamily: FONT,
       fontSize: '22px',
       color: COLORS.text,
@@ -60,5 +61,5 @@ export function showResultPanel(
     .setDepth(2002);
 
   createButton(scene, cx - 135, cy + 135, 'Play again', onRetry, 240, 54).setDepth(2002);
-  createButton(scene, cx + 135, cy + 135, 'Menu', onMenu, 240, 54).setDepth(2002);
+  createButton(scene, cx + 135, cy + 135, menuLabel, onMenu, 240, 54).setDepth(2002);
 }

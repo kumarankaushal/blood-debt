@@ -1,7 +1,172 @@
 [
-  { "id": "kutty",    "name": "Kutty",          "chapter": 1, "district": "slums",     "hp": 1500, "ability": "rage",         "abilityText": "Double attack speed under 50% HP" },
-  { "id": "razor",    "name": "Razor",          "chapter": 2, "district": "market",    "hp": 1800, "ability": "knife_volley", "abilityText": "Throws knives across all 3 lanes" },
-  { "id": "chain",    "name": "Chain Selvam",   "chapter": 3, "district": "docks",     "hp": 2200, "ability": "chain_pull",   "abilityText": "Drags your front unit to him" },
-  { "id": "major",    "name": "Major",          "chapter": 4, "district": "arms_yard", "hp": 2600, "ability": "mortar",       "abilityText": "Mortar strike on your strongest lane" },
-  { "id": "varadhan", "name": "Don Varadhan",   "chapter": 5, "district": "tower",     "hp": 4000, "ability": "three_stage",  "abilityText": "Bodyguards, sniper nest, last stand" }
+  {
+    "id": "kutty",
+    "name": "Kutty",
+    "chapter": 1,
+    "district": "slums",
+    "short": "Kutty",
+    "ability": "rage",
+    "abilityText": "Swings at everyone around him. Under 50% HP he goes into a rage: double attack speed.",
+    "tip": "He cuts down melee crowds. Save up, then send a Brute with two Pistols behind him together.",
+    "arriveAt": 30,
+    "escort": {
+      "difficulty": "easy",
+      "income": 2.5
+    },
+    "cost": 600,
+    "cooldown": 0,
+    "unlock": "",
+    "type": "melee",
+    "strongVs": [],
+    "weakVs": [],
+    "boss": true,
+    "hp": 1400,
+    "damage": 40,
+    "attackEvery": 1.0,
+    "range": 40,
+    "speed": 24,
+    "cleave": 1.0,
+    "skill": {
+      "below": 0.5,
+      "attackTime": 0.5,
+      "speed": 1.4
+    }
+  },
+  {
+    "id": "razor",
+    "name": "Razor",
+    "chapter": 2,
+    "district": "market",
+    "short": "Razor",
+    "ability": "knife_volley",
+    "abilityText": "Every few seconds he throws knives down all 3 lanes at your front units.",
+    "tip": "One volley kills a Bat. Brutes block half of every knife, so lead with Brutes.",
+    "arriveAt": 30,
+    "escort": {
+      "difficulty": "easy",
+      "income": 3
+    },
+    "cost": 600,
+    "cooldown": 0,
+    "unlock": "",
+    "type": "ranged",
+    "strongVs": [],
+    "weakVs": [],
+    "boss": true,
+    "hp": 1200,
+    "damage": 24,
+    "attackEvery": 0.9,
+    "range": 150,
+    "speed": 22,
+    "skill": {
+      "every": 6,
+      "windup": 1.2,
+      "damage": 115,
+      "targets": 3
+    }
+  },
+  {
+    "id": "chain",
+    "name": "Chain Selvam",
+    "chapter": 3,
+    "district": "docks",
+    "short": "Chain",
+    "ability": "chain_pull",
+    "abilityText": "Hooks your front unit, drags it to him and crushes it.",
+    "tip": "Save up, then send Bats in front of your Pistols. The hook takes the bait and your shooters keep firing.",
+    "arriveAt": 30,
+    "escort": {
+      "difficulty": "easy",
+      "income": 2.2
+    },
+    "cost": 600,
+    "cooldown": 0,
+    "unlock": "",
+    "type": "melee",
+    "strongVs": [],
+    "weakVs": [],
+    "boss": true,
+    "hp": 760,
+    "damage": 170,
+    "attackEvery": 3.2,
+    "range": 44,
+    "speed": 22,
+    "skill": {
+      "every": 8,
+      "windup": 1.0,
+      "damage": 260,
+      "stun": 1.5
+    }
+  },
+  {
+    "id": "major",
+    "name": "Major",
+    "chapter": 4,
+    "district": "arms_yard",
+    "short": "Major",
+    "ability": "mortar",
+    "abilityText": "Calls a mortar strike on your strongest lane.",
+    "tip": "Never send a big expensive group. Keep a steady stream of cheap units coming and his mortars are wasted.",
+    "arriveAt": 30,
+    "escort": {
+      "difficulty": "normal",
+      "income": 1.6
+    },
+    "cost": 600,
+    "cooldown": 0,
+    "unlock": "",
+    "type": "ranged",
+    "strongVs": [],
+    "weakVs": [],
+    "boss": true,
+    "hp": 1050,
+    "damage": 3,
+    "attackEvery": 0.2,
+    "range": 190,
+    "speed": 20,
+    "skill": {
+      "every": 7,
+      "windup": 2.0,
+      "damage": 340,
+      "radius": 80,
+      "shells": 3
+    }
+  },
+  {
+    "id": "varadhan",
+    "name": "Don Varadhan",
+    "chapter": 5,
+    "district": "tower",
+    "short": "Don",
+    "ability": "three_stage",
+    "abilityText": "Three stages: bodyguards, sniper nest, last stand.",
+    "tip": "Guards: hold all 3 lanes. Sniper: he shoots your most expensive unit, so send cheap ones. Last stand: bring the hero.",
+    "arriveAt": 30,
+    "escort": {
+      "difficulty": "normal",
+      "income": 0.8
+    },
+    "cost": 600,
+    "cooldown": 0,
+    "unlock": "",
+    "type": "melee",
+    "strongVs": [],
+    "weakVs": [],
+    "boss": true,
+    "hp": 800,
+    "damage": 36,
+    "attackEvery": 1.1,
+    "range": 90,
+    "speed": 20,
+    "cleave": 1.0,
+    "skill": {
+      "guardHp": 280,
+      "guardDamage": 15,
+      "nestHp": 420,
+      "sniperEvery": 3.5,
+      "windup": 1.2,
+      "sniperDamage": 200,
+      "callEvery": 18
+    }
+  }
 ]
