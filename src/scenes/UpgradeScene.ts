@@ -20,7 +20,7 @@ export class UpgradeScene extends Phaser.Scene {
     this.add.rectangle(640, 44, 1232, 64, COLORS.panel);
     const cash = addText(this, 44, 44, '', 28, COLORS.gold).setOrigin(0, 0.5);
     addText(this, 640, 44, 'Upgrades', 28).setOrigin(0.5);
-    createButton(this, 1150, 44, 'City map', () => this.scene.start('Map'), 180, 44);
+    createButton(this, 1150, 44, 'City map', () => this.scene.start('Map', {}), 180, 44);
 
     [HERO, ...UNITS].forEach((u, i) => this.unitCard(u, 24 + (i % 3) * (CARD_W + 12), 96 + Math.floor(i / 3) * (CARD_H + 12)));
     (Object.keys(ECONOMY.safehouse) as SafehouseUpgrade[]).forEach((kind, i) => this.safehouseCard(kind, 880, 96 + i * (CARD_H + 12)));

@@ -16,7 +16,7 @@ export class MenuScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     createButton(this, cx, 330, 'Story', () => this.scene.start('Story'));
-    createButton(this, cx, 405, 'City map', () => this.scene.start('Map'));
+    createButton(this, cx, 405, 'City map', () => this.scene.start('Map', {}));
     createButton(this, cx, 480, 'Quick battle', () => this.scene.start('Opponent'));
     // debug tool for testing counters: you place units for both sides. Remove before launch.
     createButton(this, cx, 555, 'Both sides (debug)', () => this.scene.start('Battle', { mode: 'self' }));

@@ -314,7 +314,7 @@ export class BattleScene extends Phaser.Scene {
     // the tuning panel edits level 1 stats, so it is only offered in quick battles
     if (!this.territory) createButton(this, 1100, 40, 'Tune', () => this.tuning?.toggle(), 80, 40);
     // leaving a map battle early changes nothing; a raid stays waiting on the map
-    createButton(this, 1195, 40, this.territory ? 'Map' : 'Menu', () => this.scene.start(this.territory ? 'Map' : 'Menu'), 110, 40);
+    createButton(this, 1195, 40, this.territory ? 'Map' : 'Menu', () => this.scene.start(this.territory ? 'Map' : 'Menu', {}), 110, 40);
   }
 
   private laneY(lane: number): number {
@@ -1118,7 +1118,7 @@ export class BattleScene extends Phaser.Scene {
 
     // a raid is decided once; an attack can be tried again unless a raid is now waiting
     const again = this.raid || campaign.raid ? undefined : () => this.scene.restart(this.setup);
-    showResultPanel(this, result, reason, { time: this.elapsed, ...this.stats }, again, () => this.scene.start('Map'), 'City map', {
+    showResultPanel(this, result, reason, { time: this.elapsed, ...this.stats }, again, () => this.scene.start('Map', {}), 'City map', {
       stars: this.raid ? undefined : out.stars,
       lines,
     });

@@ -106,7 +106,10 @@ class Campaign {
       const left = TERRITORIES.filter((o) => o.district === t.district && !o.isBoss && !this.owns(o.id)).length;
       if (left) return `Take the rest of ${districtOf(t).name} first (${left} left)`;
     }
-    if (!t.start && !t.neighbours.some((n) => this.owns(n))) return 'You can only attack next to territory you own';
+    if (!t.start && !t.neighbours.some((n) => this.owns(n))) {
+      const before = TERRITORIES[TERRITORIES.indexOf(t) - 1];
+      return `Take ${before.name} first`;
+    }
     return null;
   }
 

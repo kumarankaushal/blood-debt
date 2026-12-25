@@ -78,7 +78,6 @@ export interface District {
   loot: number;       // coins for each new star earned here
   enemyLevel: number; // the gang's unit level (1 to 5), same bonus per level as yours
   hideoutHp: number;
-  area: [number, number, number, number]; // x, y, width, height on the city map
 }
 
 export interface Territory {
@@ -88,7 +87,7 @@ export interface Territory {
   neighbours: string[];
   isBoss: boolean;
   start?: boolean;     // can be attacked from the very beginning
-  x: number;           // position on the city map
+  x: number;           // position on its district's screen
   y: number;
   difficulty: DifficultyId;
   enemies: string[];   // unit ids this gang uses

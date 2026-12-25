@@ -44,7 +44,7 @@ npm run preview  # serves dist/ so you can test the real build
 
 ## City map
 
-- Attack territories next to your own. A boss opens when the rest of his district is yours.
+- Each district is one road with 4 places. Take them in order; the boss is at the end and leads to the next district.
 - Each territory pays coins per minute, also while the game is closed (up to 8 hours).
 - Spend cash on unit levels 1 to 5 and on the safehouse. Beating a boss unlocks new units.
 - Every 3 to 4 battles a gang raids one of your weakest places. Hold it for 90 seconds or lose it.
