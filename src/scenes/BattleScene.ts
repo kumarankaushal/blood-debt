@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS, FONT } from '../config';
-import { BATTLE, BossDef, DIFFICULTY, DifficultyDef, DifficultyId, ECONOMY, HERO, HeroDef, Territory, UnitDef, atLevel, bossById, districtOf, territoryById, unitById } from '../data';
+import { BATTLE, BossDef, DIFFICULTY, DifficultyDef, DifficultyId, ECONOMY, HERO, HeroDef, Territory, UnitDef, atLevel, bossById, districtOf, gangOf, incomeOf, territoryById, unitById } from '../data';
 import { campaign } from '../campaign/Campaign';
 import { EnemyAI } from '../ai/EnemyAI';
 import { BossFight } from '../ai/BossFight';
@@ -89,6 +89,11 @@ export class BattleScene extends Phaser.Scene {
   private raid = false;
   private hero: HeroDef = HERO;
   private coinRate = 0;
+  private backup = 0;       // units per surprise attack (city map only)
+  private backupCalls = 0;  // how often the hideout has called for help: at 60% and at 25% HP
+  private nextAssault = 0;
+  private assault: { lane: number; left: number; view: Phaser.GameObjects.Rectangle } | null = null;
+  private enemyDeck: UnitDef[] = [];
   private enemyCfg!: DifficultyDef;
   private boss: BossFight | null = null;
   private banner?: Phaser.GameObjects.Text;
@@ -139,17 +144,23 @@ export class BattleScene extends Phaser.Scene {
     const district = t ? districtOf(t) : null;
     this.territory = t;
     this.raid = !!t && !!data?.raid;
-    const enemyLevel = district?.enemyLevel ?? 1;
+    // raiders come from the district he is fighting in now, so an old place is still a real fight
+    const enemyLevel = this.raid ? Math.max(t!.level, campaign.districtsReached) : t?.level ?? 1;
     const bossId = t ? (t.isBoss && !this.raid ? district!.boss : undefined) : data?.boss;
     const bossDef = bossId ? atLevel(bossById(bossId), enemyLevel) : null;
     // a boss brings his own gang: it plays on his difficulty but earns his own (lower) income
     this.enemyCfg = bossDef
       ? { ...DIFFICULTY[bossDef.escort.difficulty], coinsPerSecond: t?.income ?? bossDef.escort.income }
       : t
-        ? { ...DIFFICULTY[t.difficulty], coinsPerSecond: t.income }
+        ? gangOf(t)
         : DIFFICULTY[data?.difficulty ?? 'normal'];
-    if (this.raid) this.enemyCfg = { ...DIFFICULTY.normal, startCoins: ECONOMY.raid.startCoins, coinsPerSecond: ECONOMY.raid.coinsPerSecond };
+    if (this.raid) this.enemyCfg = { ...gangOf(t!), startCoins: ECONOMY.raid.startCoins, coinsPerSecond: t!.income * ECONOMY.raid.incomeFactor };
+    this.backup = bossDef ? 0 : t?.backup ?? 0;
+    this.backupCalls = 0;
+    this.nextAssault = this.raid ? 35 : 55;
+    this.assault = null;
     const enemyDeck = (t?.enemies ?? BATTLE.deck).map((id) => atLevel(unitById(id), enemyLevel));
+    this.enemyDeck = enemyDeck;
     this.hero = t ? campaign.battleHero : HERO;
     this.coinRate = t ? campaign.battleCoinRate : BATTLE.coinsPerSecond;
     this.fieldTop = bossDef ? 128 : 90; // make room for the boss bar
@@ -165,7 +176,7 @@ export class BattleScene extends Phaser.Scene {
     this.heroDownLeft = 0;
     this.rallyCd = 0;
     // debug mode: both sides start full so counters can be tried straight away
-    this.coins = this.mode === 'self' ? BATTLE.coinCap : BATTLE.startCoins;
+    this.coins = this.mode === 'self' ? BATTLE.coinCap : BATTLE.startCoins + (t ? campaign.perk('startCoins') : 0);
     this.enemyCoins = this.coins;
     this.heat = 0;
     this.elapsed = 0;
@@ -188,7 +199,7 @@ export class BattleScene extends Phaser.Scene {
     this.buildHud(width);
     this.buildLanes();
     this.playerBase = this.buildBase('player', 24 + baseWidth / 2, baseWidth, fieldBottom, this.laneLeft, this.raid ? ECONOMY.raid.baseHp : t ? campaign.battleBaseHp : BATTLE.baseHp);
-    this.enemyBase = this.buildBase('enemy', width - 24 - baseWidth / 2, baseWidth, fieldBottom, this.laneRight, district?.hideoutHp ?? BATTLE.baseHp);
+    this.enemyBase = this.buildBase('enemy', width - 24 - baseWidth / 2, baseWidth, fieldBottom, this.laneRight, t?.hideoutHp ?? BATTLE.baseHp);
     this.buildDeployBar(width, height);
 
     this.ai = new EnemyAI(
@@ -326,7 +337,12 @@ export class BattleScene extends Phaser.Scene {
     const w = this.laneRight - this.laneLeft;
     for (let i = 0; i < BATTLE.lanes; i++) {
       const y = this.laneY(i);
-      const lane = this.add.rectangle(cx, y, w, this.laneHeight, COLORS.lane).setInteractive({ useHandCursor: true });
+      const lane = this.add.rectangle(cx, y, w, this.laneHeight, COLORS.lane).setInteractive({
+        // the click area also covers the thin gap to the next lane, so no click is lost there
+        hitArea: new Phaser.Geom.Rectangle(0, -this.laneGap / 2, w, this.laneHeight + this.laneGap),
+        hitAreaCallback: Phaser.Geom.Rectangle.Contains,
+        useHandCursor: true,
+      });
       lane.on('pointerdown', () => this.onLaneClick(i));
       lane.on('pointerover', () => lane.setFillStyle(COLORS.laneHover));
       lane.on('pointerout', () => lane.setFillStyle(COLORS.lane));
@@ -456,7 +472,7 @@ export class BattleScene extends Phaser.Scene {
     }
     if (mine) this.coins -= def.cost;
     else this.enemyCoins -= def.cost;
-    cds[index] = def.cooldown;
+    cds[index] = def.cooldown * (this.territory && mine ? 1 - campaign.perk('recharge') : 1);
     if (mine) this.stats.deployed++;
     this.spawnUnit(def, side, lane);
     return true;
@@ -529,6 +545,7 @@ export class BattleScene extends Phaser.Scene {
     this.rallyCd = Math.max(0, this.rallyCd - dt);
 
     if (this.mode === 'ai') this.ai.update(dt);
+    if (this.backup) this.updateBackup(dt);
     this.boss?.update(dt);
 
     // who is being fought by how many melee units (limits crowding around one target)
@@ -551,12 +568,63 @@ export class BattleScene extends Phaser.Scene {
 
     if (this.heroUnit?.dead) {
       this.heroUnit = null;
-      this.heroDownLeft = HERO.downCooldown;
-      this.notice(`Hero down! Back in ${HERO.downCooldown}s`);
+      this.heroDownLeft = HERO.downCooldown - (this.territory ? campaign.perk('heroReturn') : 0);
+      this.notice(`Hero down! Back in ${this.heroDownLeft}s`);
     }
 
     this.separateUnits(dt);
     this.checkEnd();
+  }
+
+  /**
+   * City map gangs don't only follow their coins:
+   * - SURPRISE ATTACK: every minute or so a lane flashes red for 4 seconds, then
+   *   a free group storms down it. The player has time to move units there.
+   * - BACKUP: when the hideout drops to 60% and again to 25%, it calls a free
+   *   group into the lane where it is losing, so the end of a fight stays tense.
+   */
+  private updateBackup(dt: number) {
+    if (this.assault) {
+      this.assault.left -= dt;
+      if (this.assault.left > 0) return;
+      this.assault.view.destroy();
+      this.sendGroup(this.assault.lane);
+      this.assault = null;
+      return;
+    }
+    const share = this.enemyBase.hp / this.enemyBase.maxHp;
+    if (!this.raid && share > 0 && share < [0.6, 0.25, 0][this.backupCalls]) {
+      this.backupCalls++;
+      this.announce('They call for backup!', '#ffb070');
+      this.sendGroup(this.busiestLane());
+      return;
+    }
+    if (this.elapsed < this.nextAssault) return;
+    this.nextAssault = this.elapsed + 60;
+    const lane = Math.floor(Math.random() * BATTLE.lanes);
+    const view = this.add
+      .rectangle((this.laneLeft + this.laneRight) / 2, this.laneY(lane), this.laneRight - this.laneLeft, this.laneHeight, 0xe24b4a, 0.3)
+      .setDepth(3);
+    this.tweens.add({ targets: view, alpha: 0.08, duration: 300, yoyo: true, repeat: -1 });
+    this.announce(`Surprise attack: ${['top', 'middle', 'bottom'][lane]} lane!`, '#f09595');
+    this.assault = { lane, left: 4, view };
+  }
+
+  /** Free enemy units for one lane, cheap ones first so a small gang stays small. */
+  private sendGroup(lane: number) {
+    const pool = this.enemyDeck.filter((d) => d.cost <= 140);
+    for (let i = 0; i < this.backup; i++) {
+      const unit = this.spawnUnit(pool[Math.floor(Math.random() * pool.length)], 'enemy', lane);
+      unit.x += i * 16; // a small column, not one stack
+      unit.syncView();
+    }
+  }
+
+  /** The lane where the player is strongest right now. */
+  private busiestLane(): number {
+    const weight = Array.from({ length: BATTLE.lanes }, () => Math.random());
+    for (const u of this.units) if (!u.dead && u.side === 'player') weight[u.lane] += u.hp;
+    return weight.indexOf(Math.max(...weight));
   }
 
   private attackEvery(unit: Unit): number {
@@ -1109,9 +1177,11 @@ export class BattleScene extends Phaser.Scene {
       : campaign.finishAttack(t.id, won, this.elapsed, this.playerBase.hp / this.playerBase.maxHp);
 
     const lines: string[] = [];
-    if (out.captured) lines.push(`${t.name} is yours: +${districtOf(t).coinsPerMinute} coins per minute`);
+    if (out.captured) lines.push(`${t.name} is yours: +${incomeOf(t)} coins per minute`);
     if (out.lost) lines.push(`You lost ${t.name} and its income. You can take it back`);
     if (out.loot) lines.push(`Loot: +${out.loot} coins`);
+    if (out.wasted) lines.push(`Storage full: ${out.wasted} coins did not fit`);
+    if (out.perk) lines.push(`Bonus: ${out.perk.text}`);
     if (out.unlocked.length) lines.push(`New unit: ${out.unlocked.map((u) => u.name).join(' and ')}`);
     if (!won && !this.raid) lines.push('You lose nothing. Try again, or upgrade your units first');
     if (!this.raid && campaign.raid) lines.push(`${campaign.raid.name} is under attack!`);

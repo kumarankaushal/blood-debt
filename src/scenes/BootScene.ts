@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import { COLORS, FONT } from '../config';
+import { MAPS } from '../data';
 
 // Boot runs first. Its job is to load every image and sound before the game
-// starts, and to show a progress bar while it does. There are no assets yet
-// (Phase 6 adds them), so for now it only draws the bar and moves on.
+// starts, and to show a progress bar while it does. For now that is only the
+// painted district maps; Phase 6 adds the rest.
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
@@ -19,7 +20,8 @@ export class BootScene extends Phaser.Scene {
 
     this.load.on('progress', (p: number) => bar.setSize(400 * p, 16));
 
-    // Phase 6: this.load.image(...), this.load.spritesheet(...), this.load.audio(...)
+    for (const [id, map] of Object.entries(MAPS)) this.load.image(`map-${id}`, map!.image);
+    // Phase 6: this.load.spritesheet(...), this.load.audio(...)
   }
 
   create() {

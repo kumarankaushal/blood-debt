@@ -1,6 +1,6 @@
 import {
-  BATTLE, DISTRICTS, ECONOMY, HERO, HeroDef, SafehouseUpgrade, TERRITORIES, Territory, UNITS, UnitDef,
-  atLevel, districtOf, territoryById, unitById,
+  BATTLE, DISTRICTS, ECONOMY, HERO, HeroDef, Perk, PerkKind, SafehouseUpgrade, TERRITORIES, Territory, UNITS, UnitDef,
+  atLevel, districtOf, incomeOf, lootOf, territoryById, unitById,
 } from '../data';
 import { SaveData, newSave, onSaveFromOtherTab, readSave, writeSave } from './SaveFile';
 
@@ -16,12 +16,16 @@ export interface BattleOutcome {
   captured: boolean;   // newly taken (or retaken)
   lost: boolean;       // a raid took it
   unlocked: UnitDef[]; // new units
+  perk: Perk | null;   // bonus for a 5th or 10th place
+  wasted: number;      // loot that did not fit in the storage
 }
+
+const nothing = (best: number): BattleOutcome => ({ stars: 0, best, loot: 0, captured: false, lost: false, unlocked: [], perk: null, wasted: 0 });
 
 class Campaign {
   private data: SaveData;
   /** What was earned while the game was closed. The map shows it once, then clears it. */
-  away: { coins: number; minutes: number; capped: boolean } | null = null;
+  away: { coins: number; minutes: number; capped: boolean; full: boolean } | null = null;
   /** False when the browser refuses to save (the map shows a warning). */
   canSave = true;
 
@@ -50,7 +54,25 @@ class Campaign {
   }
 
   get incomePerMinute(): number {
-    return this.data.owned.reduce((sum, id) => sum + districtOf(territoryById(id)).coinsPerMinute, 0);
+    const base = this.data.owned.reduce((sum, id) => sum + incomeOf(territoryById(id)), 0);
+    return Math.round(base * (1 + this.perk('income')));
+  }
+
+  /** The most cash he can hold. */
+  get storageCap(): number {
+    return ECONOMY.storage.capacity[this.data.storage];
+  }
+
+  get storageFull(): boolean {
+    return this.cash >= this.storageCap;
+  }
+
+  /** Adds cash up to the storage limit. Returns how much really went in. */
+  private addCash(n: number): number {
+    const room = Math.max(0, this.storageCap - this.data.cash);
+    const got = Math.min(room, n);
+    this.data.cash += got;
+    return got;
   }
 
   /**
@@ -62,15 +84,14 @@ class Campaign {
     const capMinutes = ECONOMY.offlineCapHours * 60;
     const passed = Math.max(0, (now - this.data.lastTick) / 60000); // a clock set backwards pays nothing
     const minutes = Math.min(passed, capMinutes);
-    const coins = minutes * this.incomePerMinute;
-    this.data.cash += coins;
+    const coins = this.addCash(minutes * this.incomePerMinute);
     this.data.lastTick = now;
     return { coins, minutes: passed, capped: passed > capMinutes };
   }
 
   private payAway() {
     const r = this.tick();
-    if (r.minutes >= 5 && r.coins >= 1) this.away = { ...r, coins: Math.floor(r.coins) };
+    if (r.minutes >= 5 && r.coins >= 1) this.away = { ...r, coins: Math.floor(r.coins), full: this.storageFull };
     this.save();
   }
 
@@ -106,11 +127,22 @@ class Campaign {
       const left = TERRITORIES.filter((o) => o.district === t.district && !o.isBoss && !this.owns(o.id)).length;
       if (left) return `Take the rest of ${districtOf(t).name} first (${left} left)`;
     }
-    if (!t.start && !t.neighbours.some((n) => this.owns(n))) {
-      const before = TERRITORIES[TERRITORIES.indexOf(t) - 1];
-      return `Take ${before.name} first`;
-    }
+    // one road: a place opens when the place before or after it is yours
+    const i = TERRITORIES.indexOf(t);
+    const beside = [TERRITORIES[i - 1], TERRITORIES[i + 1]].filter(Boolean);
+    if (!t.start && !beside.some((n) => this.owns(n.id))) return `Take ${TERRITORIES[i - 1].name} first`;
     return null;
+  }
+
+  /** Perks stay forever once earned, even if a raid takes the place later. */
+  perk(kind: PerkKind): number {
+    return ECONOMY.perks.filter((p) => p.kind === kind && this.starsOf(p.place) > 0).reduce((sum, p) => sum + p.value, 0);
+  }
+
+  /** How many districts he has reached (1 to 5). Decides how far storage can be upgraded. */
+  get districtsReached(): number {
+    const beaten = DISTRICTS.findIndex((d) => !TERRITORIES.some((t) => t.district === d.id && t.isBoss && this.starsOf(t.id) > 0));
+    return beaten < 0 ? DISTRICTS.length : beaten + 1;
   }
 
   // ------------------------------------------------------------------ units
@@ -175,7 +207,35 @@ class Campaign {
     return this.data.safehouse[kind];
   }
 
+  get storageLevel(): number {
+    return this.data.storage;
+  }
+
+  /** Top storage level in the district he has reached. */
+  get storageTop(): number {
+    return ECONOMY.storage.topLevelByDistrict[this.districtsReached - 1];
+  }
+
+  storageCost(): number | null {
+    return this.data.storage < this.storageTop ? ECONOMY.storage.costs[this.data.storage] : null;
+  }
+
+  buyStorage(): boolean {
+    const cost = this.storageCost();
+    if (cost === null || !this.spend(cost)) return false;
+    this.data.storage++;
+    this.save();
+    return true;
+  }
+
+  /** Some upgrades wait for a place, e.g. the 6th card, which would be useless before 6 units are unlocked. */
+  safehouseLocked(kind: SafehouseUpgrade): string | null {
+    const needs = ECONOMY.safehouse[kind].needs;
+    return needs && this.starsOf(needs) === 0 ? `Take ${territoryById(needs).name} first` : null;
+  }
+
   safehouseCost(kind: SafehouseUpgrade): number | null {
+    if (this.safehouseLocked(kind)) return null;
     return ECONOMY.safehouse[kind].costs[this.data.safehouse[kind]] ?? null;
   }
 
@@ -199,6 +259,7 @@ class Campaign {
     const prices = [
       ...['hero', ...this.unlockedUnits.map((u) => u.id)].map((id) => this.levelCost(id)),
       ...(Object.keys(ECONOMY.safehouse) as SafehouseUpgrade[]).map((k) => this.safehouseCost(k)),
+      this.storageCost(),
     ];
     return prices.some((p) => p !== null && p <= this.cash);
   }
@@ -214,7 +275,7 @@ class Campaign {
   }
 
   get battleBaseHp(): number {
-    return BATTLE.baseHp + this.data.safehouse.hp * ECONOMY.safehouse.hp.perLevel;
+    return BATTLE.baseHp + this.data.safehouse.hp * ECONOMY.safehouse.hp.perLevel + this.perk('baseHp');
   }
 
   get battleCoinRate(): number {
@@ -233,15 +294,16 @@ class Campaign {
   finishAttack(id: string, won: boolean, seconds: number, baseShare: number): BattleOutcome {
     this.tick(); // pay the old income first, before the territory count changes
     const t = territoryById(id);
-    const out: BattleOutcome = { stars: 0, best: this.starsOf(id), loot: 0, captured: false, lost: false, unlocked: [] };
+    const out = nothing(this.starsOf(id));
     if (won) {
       const before = this.unlockedUnits;
       out.stars = this.countStars(t, seconds, baseShare);
       const gained = Math.max(0, out.stars - this.starsOf(id));
-      out.loot = gained * districtOf(t).loot;
+      if (this.starsOf(id) === 0) out.perk = ECONOMY.perks.find((p) => p.place === id) ?? null;
       out.best = Math.max(out.stars, this.starsOf(id));
       this.data.stars[id] = out.best;
-      this.data.cash += out.loot;
+      out.loot = Math.round(this.addCash(gained * lootOf(t)));
+      out.wasted = gained * lootOf(t) - out.loot;
       if (!this.owns(id)) {
         this.data.owned.push(id);
         out.captured = true;
@@ -282,11 +344,12 @@ class Campaign {
   finishRaid(held: boolean): BattleOutcome {
     this.tick();
     const id = this.data.raid;
-    const out: BattleOutcome = { stars: 0, best: id ? this.starsOf(id) : 0, loot: 0, captured: false, lost: false, unlocked: [] };
+    const out = nothing(id ? this.starsOf(id) : 0);
     if (!id) return out;
     if (held) {
-      out.loot = districtOf(territoryById(id)).loot;
-      this.data.cash += out.loot;
+      const prize = lootOf(territoryById(id)) * 2;
+      out.loot = Math.round(this.addCash(prize));
+      out.wasted = prize - out.loot;
     } else {
       this.data.owned = this.data.owned.filter((o) => o !== id);
       out.lost = true;
@@ -300,7 +363,7 @@ class Campaign {
 
   debug = {
     addCash: (n: number) => {
-      this.data.cash += n;
+      this.addCash(n);
       this.save();
     },
     /** Pretend the game was closed for some hours. */

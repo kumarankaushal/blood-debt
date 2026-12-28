@@ -2,20 +2,40 @@
   "startCash": 100,
   "offlineCapHours": 8,
   "crewSize": 5,
-  "battleCoinsPerTerritory": 0.05,
+  "battleCoinsPerTerritory": 0.02,
 
   "maxLevel": 5,
   "levelBonus": 0.1,
-  "levelCosts": [100, 250, 500, 1000],
-  "costFactor": { "hero": 2, "bat": 1, "machete": 1.5, "pistol": 3, "brute": 3, "molotov": 6, "gunner": 6, "rocket": 10, "car": 10 },
+  "levelCosts": [150, 450, 1200, 3000],
+  "costFactor": { "hero": 1.6, "bat": 1, "pistol": 1.2, "machete": 1.5, "brute": 2, "molotov": 2.5, "gunner": 3, "rocket": 4, "car": 4 },
 
-  "safehouse": {
-    "hp":    { "name": "Stronger walls", "text": "+500 safehouse HP in battle", "perLevel": 500, "costs": [200, 500, 1500, 4000] },
-    "coins": { "name": "Better books",   "text": "+0.4 coins per second in battle", "perLevel": 0.4, "costs": [200, 600, 2000, 5000] },
-    "slot":  { "name": "Bigger crew",    "text": "Bring 1 more unit card into battle", "perLevel": 1, "costs": [3000] }
+  "storage": {
+    "capacity": [1000, 2000, 3500, 5000, 6500, 8000, 10000, 12000, 15000, 18000, 21500, 25000],
+    "costs":    [400, 900, 1600, 2200, 2800, 3500, 4300, 5500, 7000, 8500, 10000],
+    "topLevelByDistrict": [3, 5, 7, 9, 11]
   },
 
-  "stars": { "baseShare": 0.5, "seconds": 120, "bossSeconds": 180 },
+  "safehouse": {
+    "hp":    { "name": "Stronger walls", "text": "+500 safehouse HP in battle", "perLevel": 500, "costs": [300, 1000, 3000, 7000] },
+    "coins": { "name": "Better books",   "text": "+0.4 coins per second in battle", "perLevel": 0.4, "costs": [300, 1200, 3500, 8000] },
+    "slot":  { "name": "Bigger crew",    "text": "Bring 1 more unit card into battle", "perLevel": 1, "costs": [6000], "needs": "docks_boss" }
+  },
 
-  "raid": { "everyMin": 3, "everyMax": 4, "minTerritories": 3, "seconds": 90, "baseHp": 1500, "startCoins": 350, "coinsPerSecond": 7 }
+  "perks": [
+    { "place": "slums_5",   "kind": "startCoins", "value": 50,   "text": "Start every battle with 50 more coins" },
+    { "place": "slums_10",  "kind": "baseHp",     "value": 400,  "text": "Safehouse gets 400 more HP" },
+    { "place": "market_5",  "kind": "income",     "value": 0.1,  "text": "All places earn 10% more" },
+    { "place": "market_10", "kind": "startCoins", "value": 50,   "text": "Start every battle with 50 more coins" },
+    { "place": "docks_5",   "kind": "heroReturn", "value": 15,   "text": "Hero comes back 15 seconds sooner" },
+    { "place": "docks_10",  "kind": "income",     "value": 0.1,  "text": "All places earn 10% more" },
+    { "place": "arms_5",    "kind": "recharge",   "value": 0.1,  "text": "Cards recharge 10% faster" },
+    { "place": "arms_10",   "kind": "baseHp",     "value": 600,  "text": "Safehouse gets 600 more HP" },
+    { "place": "tower_5",   "kind": "heroReturn", "value": 15,   "text": "Hero comes back 15 seconds sooner" },
+    { "place": "tower_10",  "kind": "recharge",   "value": 0.1,  "text": "Cards recharge 10% faster" }
+  ],
+
+  "stars": { "baseShare": 0.5, "seconds": 120, "bossSeconds": 180 },
+  "bossLootFactor": 4,
+
+  "raid": { "everyMin": 5, "everyMax": 7, "minTerritories": 3, "seconds": 90, "baseHp": 1800, "startCoins": 350, "incomeFactor": 0.9 }
 }

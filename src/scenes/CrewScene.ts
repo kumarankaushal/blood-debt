@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS } from '../config';
-import { BOSSES, ECONOMY, TERRITORIES, UNITS, UnitDef, atLevel, territoryById, unitById } from '../data';
+import { ECONOMY, UNITS, UnitDef, atLevel, territoryById, unitById, unlockText } from '../data';
 import { campaign } from '../campaign/Campaign';
 import { createButton } from '../ui/Button';
 import { addText, drawLevel } from '../ui/widgets';
@@ -49,8 +49,7 @@ export class CrewScene extends Phaser.Scene {
     const bg = this.add.rectangle(x, y, W, H, on ? COLORS.lane : COLORS.panel).setOrigin(0).setStrokeStyle(on ? 4 : 2, on ? 0xfac775 : COLORS.lane);
     addText(this, x + 16, y + 14, def.name, 20, open ? COLORS.text : COLORS.textMuted);
     if (!open) {
-      const by = BOSSES.find((b) => b.id === def.unlock)?.name ?? TERRITORIES.find((t) => t.id === def.unlock)?.name;
-      addText(this, x + 16, y + 80, `Locked\nBeat ${by} to unlock`, 16, COLORS.textMuted);
+      addText(this, x + 16, y + 80, `Locked\n${unlockText(def)} to unlock`, 16, COLORS.textMuted, W - 32);
       return;
     }
     const level = campaign.levelOf(def.id);

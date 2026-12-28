@@ -8,6 +8,8 @@ import battleJson from './battle.json';
 import heroJson from './hero.json';
 import difficultyJson from './difficulty.json';
 import economyJson from './economy.json';
+import stylesJson from './styles.json';
+import mapsJson from './maps.json';
 
 export type UnitType = 'melee' | 'ranged' | 'fire' | 'splash' | 'charge';
 
@@ -73,28 +75,47 @@ export interface BossDef extends UnitDef {
 export interface District {
   id: string;
   name: string;
-  coinsPerMinute: number; // income from EACH territory you own here
+  coinsPerMinute: number;     // income from each sub-area you own here
+  bossCoinsPerMinute: number; // income from the main area
   boss: string;
-  loot: number;       // coins for each new star earned here
-  enemyLevel: number; // the gang's unit level (1 to 5), same bonus per level as yours
-  hideoutHp: number;
+  loot: number;       // coins for each new star earned here (a main area pays more, see bossLootFactor)
 }
 
 export interface Territory {
   id: string;
-  name: string;
+  name: string;        // the cover name players see
+  business: string;    // what really goes on inside. Never shown on the map; the story can reveal it
   district: string;
-  neighbours: string[];
-  isBoss: boolean;
+  isBoss: boolean;     // the main area, after 10 sub-areas
   start?: boolean;     // can be attacked from the very beginning
   x: number;           // position on its district's screen
   y: number;
   difficulty: DifficultyId;
+  style: StyleId;      // how this gang likes to fight
+  level: number;       // the gang's unit level (1 to 5), same bonus per level as yours
+  backup: number;      // units in each surprise attack and in the hideout's call for backup (0 = none)
+  hideoutHp: number;
   enemies: string[];   // unit ids this gang uses
   income: number;      // this gang's coins per second (for a boss: his backup's income)
 }
 
+// A gang style bends the difficulty numbers, so two places next to each other play differently.
+export type StyleId = 'mixed' | 'rush' | 'heavy' | 'guard';
+export interface StyleDef {
+  name: string;
+  text: string;
+  startCoins: number;   // extra coins at the start
+  speed: number;        // multiplies its thinking time (lower = faster)
+  pushBudget: number;   // these three multiply the difficulty's value
+  defendAt: number;
+  trickleEvery: number;
+}
+
 export type SafehouseUpgrade = 'hp' | 'coins' | 'slot';
+
+// Permanent bonuses for every 5th place.
+export type PerkKind = 'startCoins' | 'baseHp' | 'income' | 'heroReturn' | 'recharge';
+export interface Perk { place: string; kind: PerkKind; value: number; text: string }
 
 export interface EconomyConfig {
   startCash: number;
@@ -105,7 +126,11 @@ export interface EconomyConfig {
   levelBonus: number;   // +10% HP and damage per level
   levelCosts: number[]; // price of level 2, 3, 4, 5, multiplied by the unit's costFactor
   costFactor: Record<string, number>;
-  safehouse: Record<SafehouseUpgrade, { name: string; text: string; perLevel: number; costs: number[] }>;
+  // How much cash you can hold. Each district you reach allows more storage levels.
+  storage: { capacity: number[]; costs: number[]; topLevelByDistrict: number[] };
+  safehouse: Record<SafehouseUpgrade, { name: string; text: string; perLevel: number; costs: number[]; needs?: string }>;
+  perks: Perk[];
+  bossLootFactor: number;
   stars: { baseShare: number; seconds: number; bossSeconds: number };
   raid: {
     everyMin: number; // battles between raids
@@ -114,7 +139,7 @@ export interface EconomyConfig {
     seconds: number;  // hold this long to win
     baseHp: number;   // a raided territory has only a small outpost, not your safehouse
     startCoins: number;
-    coinsPerSecond: number;
+    incomeFactor: number; // share of that place's normal gang income
   };
 }
 
@@ -136,6 +161,7 @@ export interface DifficultyDef extends EnemyConfig {
   defendAt: number;     // how much danger a lane needs before it reacts (lower = reacts sooner)
   pushBudget: number;   // most coins it saves up for one big push
   trickleEvery: number; // while saving, send one cheap unit this often so the street is never empty
+  fillPush?: boolean;   // city map: spend the whole push budget, not just one combo
 }
 
 export interface BattleConfig {
@@ -162,6 +188,18 @@ export const TERRITORIES = territoriesJson.territories as unknown as Territory[]
 export const BATTLE = battleJson as BattleConfig;
 export const HERO = heroJson as HeroDef;
 export const ECONOMY = economyJson as EconomyConfig;
+// A painted map for a district. All positions are pixels in the original picture,
+// so they can be read straight from any image editor (or the map's position tool).
+export interface MapArt {
+  image: string; // file under public/
+  width: number; // width of the original picture in pixels
+  places: Record<string, {
+    building: [number, number, number]; // middle of the building and its size (radius)
+    road: number[][]; // road from the previous place to this one; the last point is where the pin stands
+  }>;
+}
+export const MAPS = mapsJson as unknown as Record<string, MapArt | undefined>;
+export const STYLES = stylesJson as Record<StyleId, StyleDef>;
 
 export const unitById = (id: string): UnitDef => {
   const u = UNITS.find((x) => x.id === id);
@@ -182,6 +220,35 @@ export const territoryById = (id: string): Territory => {
 };
 
 export const districtOf = (t: Territory): District => DISTRICTS.find((d) => d.id === t.district)!;
+
+/** Coins per minute from one place. */
+export const incomeOf = (t: Territory): number => (t.isBoss ? districtOf(t).bossCoinsPerMinute : districtOf(t).coinsPerMinute);
+
+/** Coins for one new star at this place. */
+export const lootOf = (t: Territory): number => districtOf(t).loot * (t.isBoss ? ECONOMY.bossLootFactor : 1);
+
+/** The gang's numbers at one place: its difficulty, bent by its style, with its own income. */
+export function gangOf(t: Territory): DifficultyDef {
+  const d = DIFFICULTY[t.difficulty];
+  const s = STYLES[t.style];
+  return {
+    ...d,
+    startCoins: d.startCoins + s.startCoins,
+    coinsPerSecond: t.income,
+    spawnMin: d.spawnMin * s.speed,
+    spawnMax: d.spawnMax * s.speed,
+    pushBudget: d.pushBudget * s.pushBudget,
+    defendAt: d.defendAt * s.defendAt,
+    trickleEvery: d.trickleEvery * s.trickleEvery,
+    fillPush: true,
+  };
+}
+
+/** Who or where unlocks this unit, for the 'Locked' cards. */
+export const unlockText = (def: UnitDef): string => {
+  const boss = BOSSES.find((b) => b.id === def.unlock);
+  return boss ? `Beat ${boss.name}` : `Take ${territoryById(def.unlock).name}`;
+};
 
 /** A copy of a unit (or boss) with its level bonus applied. Level 1 returns the original. */
 export function atLevel<T extends UnitDef>(def: T, level: number): T {

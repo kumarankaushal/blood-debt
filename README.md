@@ -44,12 +44,24 @@ npm run preview  # serves dist/ so you can test the real build
 
 ## City map
 
-- Each district is one road with 4 places. Take them in order; the boss is at the end and leads to the next district.
-- Each territory pays coins per minute, also while the game is closed (up to 8 hours).
-- Spend cash on unit levels 1 to 5 and on the safehouse. Beating a boss unlocks new units.
-- Every 3 to 4 battles a gang raids one of your weakest places. Hold it for 90 seconds or lose it.
+- 5 districts. Each is one road: 10 sub-areas in order, then the main area with the boss.
+- Every 5th sub-area gives a permanent bonus (`perks` in `economy.json`).
+- Places pay coins per minute, also while the game is closed (up to 8 hours), until the money storage is full.
+- Each district you reach lets you upgrade the storage further.
+- Gangs have a style (`styles.json`): mixed, rush, heavy or guard. From sub-area 4 they also launch surprise attacks and call for backup.
+- Every 5 to 7 battles a gang raids one of your weakest places. Hold it for 90 seconds or lose it.
+- `business` in `territories.json` is what really happens inside a place. It is never shown on the map; the story can reveal it.
 - Progress is saved in the browser. `npm run dev` and the live site keep separate saves.
 - "Test tools (debug)" on the map must be removed before launch, like "Both sides (debug)" in the menu.
+
+### Painted maps
+
+A district with an entry in `src/data/maps.json` shows its own picture (from `public/assets/maps/`). For each place it lists, in picture pixels:
+
+- `building`: middle x, middle y and size of its building (this area lights up and is clickable)
+- `road`: points along the road from the place before; the last point is where the pin stands. A third value of 0 hides that piece of road (it runs behind a building).
+
+To read positions: City map > Test tools > Find positions, then click along the road. The points are copied to the clipboard.
 
 When a later update changes the save, raise `SAVE_VERSION` in `SaveFile.ts` and add a step to `MIGRATIONS`.
 

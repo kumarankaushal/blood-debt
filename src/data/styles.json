@@ -1,0 +1,6 @@
+{
+  "mixed": { "name": "Mixed gang", "text": "A bit of everything",              "startCoins": 0,   "speed": 1,    "pushBudget": 1,   "defendAt": 1,   "trickleEvery": 1 },
+  "rush":  { "name": "Rush gang",  "text": "Attacks early and often",          "startCoins": 120, "speed": 0.75, "pushBudget": 0.6, "defendAt": 1.4, "trickleEvery": 0.6 },
+  "heavy": { "name": "Heavy gang", "text": "Saves up for one big attack",      "startCoins": 60,  "speed": 1,    "pushBudget": 1.5, "defendAt": 1,   "trickleEvery": 1.2 },
+  "guard": { "name": "Guard gang", "text": "Sends the right counter each time", "startCoins": 60,  "speed": 0.8,  "pushBudget": 0.9, "defendAt": 0.4, "trickleEvery": 1 }
+}

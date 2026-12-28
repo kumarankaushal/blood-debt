@@ -205,9 +205,20 @@ export class EnemyAI {
       .filter((p): p is UnitDef[] => p.every(Boolean))
       .map((p) => ({ p, cost: p.reduce((s, d) => s + d.cost, 0) }))
       .filter((x) => x.cost <= this.cfg.pushBudget);
-    if (plans.length) return this.random(plans).p;
-    // a small gang (early city map) knows none of the combos: send three of anything it has
-    return [0, 1, 2].map(() => this.random(this.deck));
+    if (!this.cfg.fillPush && plans.length) return this.random(plans).p;
+    // City map gangs spend their whole budget: start from a combo (if they know
+    // one) and add more units until the money is planned, so a Heavy gang's push
+    // really is bigger than a Rush gang's. Tanks stay in front, shooters behind.
+    const push = plans.length ? [...this.random(plans).p] : [];
+    let left = this.cfg.pushBudget - push.reduce((s, d) => s + d.cost, 0);
+    while (push.length < 7) {
+      const options = this.deck.filter((d) => d.cost <= left);
+      if (!options.length) break;
+      const extra = this.random(options);
+      push.push(extra);
+      left -= extra.cost;
+    }
+    return push.length ? push.sort((a, b) => a.range - b.range) : [this.deck[0]];
   }
 
   /** The lane where the opponent has the least, helped along by units we already have there. */
